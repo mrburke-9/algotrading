@@ -1,0 +1,20 @@
+[project]
+name = "algotrading"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { email = "357420737+mrburke-9@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+]
+
+[project.scripts]
+algotrading = "algotrading:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"

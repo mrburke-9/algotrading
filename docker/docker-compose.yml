@@ -1,0 +1,21 @@
+name: algotrading                      
+
+services:
+  db:                                 # nazwa hosta
+    image: timescale/timescaledb:2.26.1-pg17   #wersja TimescaleDB + PostgreSQL 17
+    restart: unless-stopped           
+    env_file:
+      - ../.env                       # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB z pliku poza repo
+    ports:
+      - "127.0.0.1:5432:5432"         # dostęp tylko z tej maszyny, nie z sieci
+    volumes:
+      - timescale_data:/var/lib/postgresql/data   # dane przezywaja usunięcie kontenera
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s               # czas na inicjalizację przy pierwszym starcie
+
+volumes:
+  timescale_data:
