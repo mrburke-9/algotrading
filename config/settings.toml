@@ -1,0 +1,8 @@
+[binance]
+base_url = "https://fapi.binance.com"            # adres API kontraktów USDT-M
+symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]      # instrumenty, którymi handlujemy
+kline_interval = "1m"                            # interwał pobieranych świec (wyższe policzy baza)
+backfill_start = 2026-11-01T00:00:00Z            # od kiedy pobierać historię, gdy brak watermarku (na test: krótki zakres)
+request_limit = 1500                             # maks. liczba świec na zapytanie (limit Binance dla klines)
+weight_limit_per_minute = 2400                   # limit wagi zapytań na minutę dla IP (sprawdź aktualny w dokumentacji)
+weight_safety_ratio = 0.8                        # zwalniamy po zużyciu 80% limitu, zanim Binance nas zablokuje
