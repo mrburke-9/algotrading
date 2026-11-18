@@ -1,15 +1,15 @@
 """Testy jakości tabeli silver.klines - uruchamiane po każdej transformacji."""
 
 import logging  # komunikaty
-import sys  # kod wyjścia
+from uuid import UUID  # typ identyfikatora uruchomienia
 
-from algotrading.core.app_config import load_app_config  # symbole i interwał z settings.toml
-from algotrading.core.db import get_connection  # połączenie z bazą
-from algotrading.core.runs import RunCounters, finish_run, start_run  # rejestr uruchomień
-from algotrading.ingestion.backfill_klines import INTERVAL_MS  # długości interwałów w ms
-from algotrading.quality.framework import (  # silnik testów
-    Check, DataQualityError, raise_on_errors, report, run_checks,
-)
+import psycopg  # typ połączenia (do adnotacji)
+
+from algotrading.core.app_config import load_app_config  # konfiguracja
+from algotrading.core.jobs import cli, run_job  # szkielet zadania
+from algotrading.core.runs import RunCounters  # liczniki
+from algotrading.ingestion.backfill_klines import INTERVAL_MS  # długości interwałów
+from algotrading.quality.framework import Check, raise_on_errors, report, run_checks  # silnik testów
 
 log = logging.getLogger(__name__)  # logger modułu
 
@@ -128,37 +128,28 @@ CHECKS = [  # lista testów; kolejność = kolejność w raporcie
 ]
 
 
-def main() -> None:  # punkt wejścia
-    logging.basicConfig(  # konfiguracja logów
-        level=logging.INFO,  # od poziomu INFO
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",  # czas, poziom, moduł, treść
-    )
-    cfg = load_app_config().binance  # konfiguracja Binance
-    params = {  # parametry wspólne dla wszystkich zapytań testowych
-        "symbols": cfg.symbols,  # lista symboli z konfiguracji
-        "interval": cfg.kline_interval,  # testowany interwał
-        "step": f"{INTERVAL_MS[cfg.kline_interval]} milliseconds",  # długość interwału w formacie zrozumiałym dla PostgreSQL
-        "accepted_intervals": list(INTERVAL_MS),  # wszystkie obsługiwane interwały
+
+def run() -> RunCounters:  # wykonuje testy; przy niezaliczonym teście 'error' zgłasza DataQualityError
+    cfg = load_app_config().binance  # konfiguracja
+    params = {  # parametry zapytań testowych
+        "symbols": cfg.symbols,  # symbole
+        "interval": cfg.kline_interval,  # interwał
+        "step": f"{INTERVAL_MS[cfg.kline_interval]} milliseconds",  # długość interwału dla PostgreSQL
+        "accepted_intervals": list(INTERVAL_MS),  # dozwolone interwały
     }
-    counters = RunCounters()  # liczniki
-    with get_connection(autocommit=True) as conn:  # autocommit: każdy wynik testu zapisany od razu
-        run_id = start_run(conn, JOB_NAME, {"table": TABLE, "checks": len(CHECKS)})  # rejestracja startu
-        try:  # wykonanie testów
-            results = run_checks(conn, run_id, CHECKS, params)  # wszystkie testy
-            counters.rows_fetched = sum(r.checked_rows for r in results)  # łącznie sprawdzonych wierszy
-            counters.rows_written = len(results)  # zapisanych wyników
-            report(results)  # raport w logach
-            raise_on_errors(results)  # wyjątek, jeśli nie przeszedł test blokujący
-        except DataQualityError as exc:  # niezaliczone testy - oczekiwany rodzaj porażki
-            log.error("%s", exc)  # wyraźny komunikat
-            finish_run(conn, run_id, "failed", counters, str(exc))  # zapis porażki
-            sys.exit(1)  # kod błędu - widoczny dla użytkownika i schedulera
-        except Exception as exc:  # błąd techniczny (np. w SQL)
-            log.exception("Testy jakości nie wykonały się")  # pełny ślad
-            finish_run(conn, run_id, "failed", counters, f"{type(exc).__name__}: {exc}")  # zapis błędu
-            sys.exit(1)  # kod błędu
-        finish_run(conn, run_id, "success", counters)  # wszystkie testy blokujące zaliczone
-        log.info("Wszystkie testy blokujące zaliczone")  # podsumowanie
+
+    def work(conn: psycopg.Connection, run_id: UUID, counters: RunCounters) -> None:  # właściwa praca
+        results = run_checks(conn, run_id, CHECKS, params)  # wykonanie i zapis wyników
+        counters.rows_fetched = sum(r.checked_rows for r in results)  # sprawdzone wiersze
+        counters.rows_written = len(results)  # zapisane wyniki
+        report(results)  # raport w logach
+        raise_on_errors(results)  # wyjątek przy niezaliczonym teście blokującym
+
+    return run_job(JOB_NAME, {"table": TABLE, "checks": len(CHECKS)}, work)  # wykonanie z rejestracją
+
+
+def main() -> None:  # uruchomienie z terminala
+    cli(run)  # logi + kod wyjścia
 
 
 if __name__ == "__main__":  # tylko przy bezpośrednim uruchomieniu

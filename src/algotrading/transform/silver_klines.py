@@ -1,11 +1,13 @@
 """Transformacja raw.binance_klines -> silver.klines: przyrostowo, idempotentnie, w jednej transakcji."""
 
 import logging  # komunikaty o przebiegu
-import sys  # kod wyjścia
 from datetime import datetime, timezone  # domyślny początek, gdy brak watermarku
+from uuid import UUID  # typ identyfikatora uruchomienia
 
-from algotrading.core.db import get_connection  # połączenie z bazą
-from algotrading.core.runs import RunCounters, finish_run, start_run  # rejestr uruchomień
+import psycopg  # typ połączenia (do adnotacji)
+
+from algotrading.core.jobs import cli, run_job  # szkielet zadania
+from algotrading.core.runs import RunCounters  # liczniki
 from algotrading.core.watermarks import get_watermark, set_watermark  # watermarki
 
 log = logging.getLogger(__name__)  # logger modułu
@@ -84,37 +86,30 @@ ON CONFLICT (symbol, interval, open_time) DO UPDATE SET
 """  # całe przetwarzanie w jednym poleceniu SQL - baza robi to dużo szybciej niż pętla w Pythonie
 
 
-def main() -> None:  # punkt wejścia
-    logging.basicConfig(  # konfiguracja logów
-        level=logging.INFO,  # od poziomu INFO
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",  # czas, poziom, moduł, treść
-    )
-    counters = RunCounters()  # zerowe liczniki
-    with get_connection(autocommit=True) as conn:  # autocommit dla wpisu uruchomienia; dane w jawnej transakcji niżej
-        run_id = start_run(conn, JOB_NAME, {"target": "silver.klines"})  # rejestracja startu
-        try:  # wszystko, co może się nie udać
-            with conn.transaction():  # zapis do silver i przesunięcie watermarku razem: albo oba, albo nic
-                lower = get_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL) or EPOCH  # od kiedy przetwarzać
-                upper = conn.execute(  # do kiedy przetwarzać: teraz minus margines bezpieczeństwa
-                    "SELECT now() - %s::interval", (SAFETY_LAG,)  # czas serwera bazy, ten sam co w ingested_at
-                ).fetchone()[0]  # pierwsza kolumna pierwszego wiersza
-                if lower >= upper:  # okno puste - nic nowego do przetworzenia
-                    log.info("Brak nowych danych w raw")  # informacja
-                else:  # jest co przetwarzać
-                    window = {"lower": lower, "upper": upper, "run_id": run_id}  # parametry nazwane dla zapytań SQL
-                    counters.rows_fetched = conn.execute(COUNT_SQL, window).fetchone()[0]  # ile odpowiedzi raw w oknie
-                    result = conn.execute(TRANSFORM_SQL, window)  # właściwa transformacja
-                    counters.rows_written = result.rowcount  # ile świec wstawiono lub zaktualizowano
-                    set_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL, upper, run_id)  # przesunięcie watermarku
-                    log.info(  # podsumowanie
-                        "Przetworzono %d odpowiedzi raw -> %d świec w silver (okno %s - %s)",
-                        counters.rows_fetched, counters.rows_written, lower.isoformat(), upper.isoformat(),
-                    )
-        except Exception as exc:  # dowolny błąd - transakcja została już wycofana automatycznie
-            log.exception("Transformacja nie powiodła się")  # pełny ślad błędu
-            finish_run(conn, run_id, "failed", counters, f"{type(exc).__name__}: {exc}")  # zapis błędu
-            sys.exit(1)  # kod błędu
-        finish_run(conn, run_id, "success", counters)  # sukces
+def run() -> RunCounters:  # wykonuje transformację; przy błędzie zgłasza wyjątek
+    def work(conn: psycopg.Connection, run_id: UUID, counters: RunCounters) -> None:  # właściwa praca zadania
+        with conn.transaction():  # silver + watermark razem: albo oba, albo nic
+            lower = get_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL) or EPOCH  # od kiedy przetwarzać
+            upper = conn.execute(  # do kiedy przetwarzać: teraz minus margines bezpieczeństwa
+                "SELECT now() - %s::interval", (SAFETY_LAG,)  # czas serwera bazy, ten sam co w ingested_at
+            ).fetchone()[0]  # pierwsza kolumna pierwszego wiersza
+            if lower >= upper:  # okno puste - nic nowego do przetworzenia
+                log.info("Brak nowych danych w raw")  # informacja
+                return  # koniec pracy (pusta transakcja zostanie zatwierdzona)
+            window = {"lower": lower, "upper": upper, "run_id": run_id}  # parametry nazwane dla zapytań SQL
+            counters.rows_fetched = conn.execute(COUNT_SQL, window).fetchone()[0]  # ile odpowiedzi raw w oknie
+            counters.rows_written = conn.execute(TRANSFORM_SQL, window).rowcount  # ile świec wstawiono lub zaktualizowano
+            set_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL, upper, run_id)  # przesunięcie watermarku
+            log.info(  # podsumowanie
+                "raw -> silver: %d odpowiedzi -> %d świec (okno %s - %s)",
+                counters.rows_fetched, counters.rows_written, lower.isoformat(), upper.isoformat(),
+            )
+
+    return run_job(JOB_NAME, {"target": WM_DATASET}, work)  # wykonanie z rejestracją w meta.pipeline_runs
+
+
+def main() -> None:  # uruchomienie z terminala
+    cli(run)  # konfiguracja logów + czytelny kod wyjścia
 
 
 if __name__ == "__main__":  # tylko przy bezpośrednim uruchomieniu
