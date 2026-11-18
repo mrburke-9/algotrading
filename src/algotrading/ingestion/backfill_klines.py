@@ -31,7 +31,7 @@ CLOSE_TIME = 6  # czas zamknięcia (ms)
 
 
 def to_ms(dt: datetime) -> int:  # datetime -> milisekundy od 1970
-    int(dt.timestamp() * 1000)  # timestap zwraca sekundy, więc trzeba mnożyć przez 1000
+    return int(dt.timestamp() * 1000)  # timestap zwraca sekundy, więc trzeba mnożyć przez 1000
 
 
 def from_ms(ms: int) -> datetime:  # milisekundy od 1970 -> datetime w UTC
