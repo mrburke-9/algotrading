@@ -1,49 +1,94 @@
+"""Harmonogram: świece co minutę, funding i open interest co 5 minut."""
+
 import logging  # komunikaty
+from collections.abc import Callable  # typ "funkcja"
 from datetime import datetime, timezone  # czas pierwszego uruchomienia
-from apscheduler.schedulers.blocking import BlockingScheduler  # scheduler zajmujący główny wątek programu
-from apscheduler.triggers.cron import CronTrigger  # harmonogram w stylu cron (konkretna sekunda każdej minuty)
+
+from apscheduler.schedulers.blocking import BlockingScheduler  # scheduler zajmujący główny wątek
+from apscheduler.triggers.cron import CronTrigger  # harmonogram w stylu cron
+
 from algotrading.core.log_setup import setup_logging  # konfiguracja logów
-from algotrading.ingestion import backfill_klines  # krok 1
-from algotrading.quality import silver_klines as dq_silver_klines  # krok 3 (alias, bo nazwa modułu powtarza się w transform)
-from algotrading.transform import silver_klines as transform_silver_klines  # krok 2
+from algotrading.core.runs import RunCounters  # typ wyniku kroku
+from algotrading.ingestion import backfill_funding, backfill_klines, backfill_open_interest  # kroki pobierania
+from algotrading.quality import silver_derivatives as dq_silver_derivatives  # testy fundingu i OI
+from algotrading.quality import silver_klines as dq_silver_klines  # testy świec
+from algotrading.transform import silver_funding, silver_open_interest  # transformacje fundingu i OI
+from algotrading.transform import silver_klines as transform_silver_klines  # transformacja świec
 
-log = logging.getLogger(__name__)  
+from algotrading.ingestion import backfill_fred  # krok pobierania makro
+from algotrading.quality import silver_macro as dq_silver_macro  # testy makro
+from algotrading.transform import silver_macro  # transformacja makro
 
-PIPELINE = [  # kroki łańcucha w kolejności wykonania: (nazwa, funkcja run)
+log = logging.getLogger(__name__)  # logger modułu
+
+Step = tuple[str, Callable[[], RunCounters]]  # krok łańcucha: (nazwa, funkcja run)
+
+KLINES_PIPELINE: list[Step] = [  # łańcuch świec - co minutę
     ("backfill_klines", backfill_klines.run),  # Binance -> raw
     ("transform_silver_klines", transform_silver_klines.run),  # raw -> silver
-    ("dq_silver_klines", dq_silver_klines.run),  # testy jakości silver
+    ("dq_silver_klines", dq_silver_klines.run),  # testy jakości
 ]
 
-def run_pipeline() -> None:  # jeden cykl łańcucha; błąd kroku przerywa cykl, ale nie zatrzymuje schedulera
-    for name, step in PIPELINE:  # kroki po kolei
+DERIVATIVES_PIPELINE: list[Step] = [  # łańcuch fundingu i OI - co 5 minut
+    ("backfill_funding", backfill_funding.run),  # funding: Binance -> raw
+    ("backfill_open_interest", backfill_open_interest.run),  # OI: Binance -> raw
+    ("transform_silver_funding", silver_funding.run),  # funding: raw -> silver
+    ("transform_silver_open_interest", silver_open_interest.run),  # OI: raw -> silver
+    ("dq_silver_derivatives", dq_silver_derivatives.run),  # testy jakości obu tabel
+]
+MACRO_PIPELINE: list[Step] = [  # łańcuch makro - co 6 godzin
+    ("backfill_fred", backfill_fred.run),  # FRED -> raw
+    ("transform_silver_macro", silver_macro.run),  # raw -> silver
+    ("dq_silver_macro", dq_silver_macro.run),  # testy jakości
+]
+
+def run_pipeline(name: str, steps: list[Step]) -> None:  # jeden cykl łańcucha; błąd kroku przerywa tylko ten cykl
+    for step_name, step in steps:  # kroki po kolei
         try:  # wykonanie kroku
-            counters = step()  # run() modułu - rejestruje się sam w meta.pipeline_runs
+            counters = step()  # run() modułu
         except Exception:  # krok się nie powiódł
-            log.exception("Krok %s nie powiódł się - pomijam dalsze kroki w tym cyklu", name)  # następne kroki nie mają sensu na niepełnych danych
-            return  # koniec cyklu; następny za minutę
-        log.info("%s OK (pobrane: %d, zapisane: %d)", name, counters.rows_fetched, counters.rows_written)  # krótkie podsumowanie kroku
+            log.exception("[%s] krok %s nie powiódł się - pomijam dalsze kroki w tym cyklu", name, step_name)  # pełny ślad
+            return  # koniec cyklu
+        log.info("[%s] %s OK (pobrane: %d, zapisane: %d)", name, step_name, counters.rows_fetched, counters.rows_written)  # podsumowanie kroku
 
 
 def main() -> None:  # punkt wejścia
     setup_logging()  # konfiguracja logów
-    scheduler = BlockingScheduler(timezone="UTC")  # wszystkie czasy w UTC, tak jak dane
-    scheduler.add_job(  # rejestracja zadania cyklicznego
-        run_pipeline,  # funkcja do wywołania
-        CronTrigger(second=10, timezone="UTC"),  # co minutę w 10. sekundzie - świeca z poprzedniej minuty jest już zamknięta
-        id="pipeline_1m",  # identyfikator zadania
-        max_instances=1,  # nigdy dwa cykle naraz: jeśli cykl trwa ponad minutę, następny czeka
-        coalesce=True,  # zaległe uruchomienia (np. po uśpieniu komputera) łączone w jedno, zamiast wykonywać je seriami
-        misfire_grace_time=30,  # cykl spóźniony o ponad 30 s jest pomijany - następny i tak dociągnie dane dzięki watermarkom
-        next_run_time=datetime.now(timezone.utc),  # pierwszy cykl od razu po starcie, bez czekania do pełnej minuty
+    scheduler = BlockingScheduler(timezone="UTC")  # czasy w UTC
+    now = datetime.now(timezone.utc)  # moment startu - pierwszy cykl każdego łańcucha od razu
+
+    scheduler.add_job(  # łańcuch świec
+        run_pipeline,  # funkcja
+        CronTrigger(second=10, timezone="UTC"),  # co minutę w 10. sekundzie
+        args=["klines", KLINES_PIPELINE],  # argumenty funkcji: nazwa i kroki
+        id="pipeline_klines",  # identyfikator zadania
+        max_instances=1, coalesce=True, misfire_grace_time=30,  # bez nakładania się, łączenie zaległości, limit spóźnienia
+        next_run_time=now,  # pierwszy cykl od razu
     )
-    log.info("Scheduler uruchomiony: cykl co minutę (sekunda 10 UTC). Ctrl+C kończy po bieżącym cyklu.")  # informacja
+    scheduler.add_job(  # łańcuch fundingu i OI
+        run_pipeline,  # funkcja
+        CronTrigger(minute="*/5", second=30, timezone="UTC"),  # co 5 minut w 30. sekundzie - nie koliduje z łańcuchem świec
+        args=["derivatives", DERIVATIVES_PIPELINE],  # argumenty funkcji
+        id="pipeline_derivatives",  # identyfikator zadania
+        max_instances=1, coalesce=True, misfire_grace_time=120,  # większa tolerancja spóźnienia przy rzadszym cyklu
+        next_run_time=now,  # pierwszy cykl od razu
+    )
+    scheduler.add_job(  # łańcuch makro
+        run_pipeline,  # funkcja
+        CronTrigger(hour="*/6", minute=7, second=40, timezone="UTC"),  # co 6 godzin; nietypowa minuta, żeby nie kolidować z innymi łańcuchami
+        args=["macro", MACRO_PIPELINE],  # argumenty
+        id="pipeline_macro",  # identyfikator
+        max_instances=1, coalesce=True, misfire_grace_time=600,  # przy rzadkim cyklu duża tolerancja spóźnienia
+        next_run_time=now,  # pierwszy cykl od razu
+    )
+
+    log.info("Scheduler uruchomiony: świece co 1 min, funding i OI co 5 min. Ctrl+C kończy po bieżących cyklach.")  # informacja
     try:  # praca do przerwania
-        scheduler.start()  # blokuje program i uruchamia zadania według harmonogramu
-    except (KeyboardInterrupt, SystemExit):  # Ctrl+C albo zamknięcie programu
-        log.info("Zatrzymywanie - czekam na zakończenie bieżącego cyklu")  # informacja
+        scheduler.start()  # blokuje program i uruchamia zadania
+    except (KeyboardInterrupt, SystemExit):  # Ctrl+C
+        log.info("Zatrzymywanie - czekam na zakończenie bieżących cykli")  # informacja
         if scheduler.running:  # scheduler jeszcze działa
-            scheduler.shutdown(wait=True)  # czeka, aż trwający cykl dokończy pracę (dane zostają spójne)
+            scheduler.shutdown(wait=True)  # czeka na trwające cykle
         log.info("Scheduler zatrzymany")  # koniec
 
 

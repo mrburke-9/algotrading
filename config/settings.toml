@@ -2,7 +2,70 @@
 base_url = "https://fapi.binance.com"            # adres API kontraktów USDT-M
 symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]      # instrumenty, którymi handlujemy
 kline_interval = "1m"                            # interwał pobieranych świec (wyższe policzy baza)
-backfill_start = 2026-11-01T00:00:00Z            # od kiedy pobierać historię, gdy brak watermarku (na test: krótki zakres)
+backfill_start = 2024-01-01T00:00:00Z           # od kiedy pobierać historię, gdy brak watermarku (na test: krótki zakres)
 request_limit = 1500                             # maks. liczba świec na zapytanie (limit Binance dla klines)
 weight_limit_per_minute = 2400                   # limit wagi zapytań na minutę dla IP (sprawdź aktualny w dokumentacji)
 weight_safety_ratio = 0.8                        # zwalniamy po zużyciu 80% limitu, zanim Binance nas zablokuje
+funding_limit = 1000                             # maks. rekordów fundingu na zapytanie (limit Binance)
+oi_period = "5m"                                 # okres agregacji open interest
+oi_limit = 500                                   # maks. rekordów OI na zapytanie (limit Binance)
+[fred]
+base_url = "https://api.stlouisfed.org/fred"     # adres API FRED
+start = 2024-01-01                               # od kiedy historia (dłuższa niż krypto - wskaźniki makro potrzebują długich okien)
+lookback_days = 30                               # przy każdym pobraniu sięgamy tyle dni wstecz od watermarku, żeby złapać rewizje
+
+[[fred.series]]                                  # [[...]] = kolejny element listy serii
+id = "DFF"                                       # identyfikator serii w FRED
+name = "Federal Funds Effective Rate"            # pełna nazwa
+frequency = "daily"                              # częstotliwość obserwacji
+units = "percent"                                # jednostka
+publication_lag_days = 1                         # publikowana następnego dnia roboczego
+max_staleness_days = 5                           # weekend + święto + opóźnienie
+
+[[fred.series]]
+id = "DGS2"
+name = "2-Year Treasury Constant Maturity Rate"
+frequency = "daily"
+units = "percent"
+publication_lag_days = 1
+max_staleness_days = 5
+
+[[fred.series]]
+id = "DGS10"
+name = "10-Year Treasury Constant Maturity Rate"
+frequency = "daily"
+units = "percent"
+publication_lag_days = 1
+max_staleness_days = 5
+
+[[fred.series]]
+id = "DTWEXBGS"
+name = "Nominal Broad U.S. Dollar Index"
+frequency = "daily"
+units = "index"
+publication_lag_days = 8                         # obserwacje dzienne, ale publikowane raz w tygodniu
+max_staleness_days = 12
+
+[[fred.series]]
+id = "NASDAQCOM"
+name = "NASDAQ Composite Index"
+frequency = "daily"
+units = "index"
+publication_lag_days = 1
+max_staleness_days = 5
+
+[[fred.series]]
+id = "VIXCLS"
+name = "CBOE Volatility Index: VIX"
+frequency = "daily"
+units = "index"
+publication_lag_days = 1
+max_staleness_days = 5
+
+[[fred.series]]
+id = "M2SL"
+name = "M2 Money Stock"
+frequency = "monthly"
+units = "billions_usd"
+publication_lag_days = 45                        # ostrożny szacunek - sprawdź kalendarz publikacji H.6
+max_staleness_days = 80
