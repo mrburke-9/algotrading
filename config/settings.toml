@@ -69,3 +69,8 @@ frequency = "monthly"
 units = "billions_usd"
 publication_lag_days = 45                        # ostrożny szacunek - sprawdź kalendarz publikacji H.6
 max_staleness_days = 80
+
+[regime]
+trend_band = 0.02 #strefa neutralna wokół EMA 200, trend pojawia się przy odległości > 2%
+vol_low = 0.33 #percentyl zmienności poniżej - zmienność niska
+vol_high = 0.67 #percentyl zmienności powyżej - zmienność wysoka

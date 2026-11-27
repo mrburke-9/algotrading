@@ -39,11 +39,15 @@ class FredConfig(BaseModel):  # sekcja [fred]
     lookback_days: int = Field(ge=0)  # okno ponownego pobierania (rewizje)
     series: list[FredSeries] = Field(min_length=1)  # lista serii, co najmniej jedna
 
+class RegimeConfig(BaseModel):  # sekcja [regime]
+    trend_band: float = Field(default=0.02, ge=0)  # strefa neutralna wokół EMA 200
+    vol_low: float = Field(default=0.33, gt=0, lt=1)  # próg niskiej zmienności
+    vol_high: float = Field(default=0.67, gt=0, lt=1)  # próg wysokiej zmienności 
 
 class AppConfig(BaseModel):  # cały plik settings.toml
     binance: BinanceConfig  # sekcja [binance]
     fred: FredConfig  # sekcja [fred]
-
+    regime: RegimeConfig = RegimeConfig()
 
 def load_app_config() -> AppConfig:  # wczytuje i waliduje plik
     with SETTINGS_PATH.open("rb") as file:  # tryb binarny wymagany przez tomllib

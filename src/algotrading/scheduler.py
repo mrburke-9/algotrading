@@ -19,6 +19,7 @@ from algotrading.ingestion import backfill_fred  # krok pobierania makro
 from algotrading.quality import silver_macro as dq_silver_macro  # testy makro
 from algotrading.transform import silver_macro  # transformacja makro\
 from algotrading.features import build_features #warstwa gold 
+from algotrading.features import build_derivatives_features, build_macro_features, build_regime  # pozostałe kroki gold
 
 log = logging.getLogger(__name__)  # logger modułu
 
@@ -29,6 +30,7 @@ KLINES_PIPELINE: list[Step] = [  # łańcuch świec - co minutę
     ("transform_silver_klines", transform_silver_klines.run),  # raw -> silver
     ("dq_silver_klines", dq_silver_klines.run),  # testy jakości
     ("build_features", build_features.run),  # silver -> gold (tylko po zaliczonych testach)
+    ("build_regime", build_regime.run), #plik regimes
 ]
 
 DERIVATIVES_PIPELINE: list[Step] = [  # łańcuch fundingu i OI - co 5 minut
@@ -42,6 +44,8 @@ MACRO_PIPELINE: list[Step] = [  # łańcuch makro - co 6 godzin
     ("backfill_fred", backfill_fred.run),  # FRED -> raw
     ("transform_silver_macro", silver_macro.run),  # raw -> silver
     ("dq_silver_macro", dq_silver_macro.run),  # testy jakości
+    ("build_derivatives_features", build_derivatives_features.run),
+    ("build_macro_features", build_macro_features.run),  
 ]
 
 def run_pipeline(name: str, steps: list[Step]) -> None:  # jeden cykl łańcucha; błąd kroku przerywa tylko ten cykl
