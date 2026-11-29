@@ -41,6 +41,7 @@ DERIVATIVES_PIPELINE: list[Step] = [  # łańcuch fundingu i OI - co 5 minut
     ("transform_silver_funding", silver_funding.run),  # funding: raw -> silver
     ("transform_silver_open_interest", silver_open_interest.run),  # OI: raw -> silver
     ("dq_silver_derivatives", dq_silver_derivatives.run),  # testy jakości obu tabel
+    ("build_derivatives_features", build_derivatives_features.run), #gold: cechy pochodnych
 ]
 MACRO_PIPELINE: list[Step] = [  # łańcuch makro - co 6 godzin
     ("backfill_fred", backfill_fred.run),  # FRED -> raw
