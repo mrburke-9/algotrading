@@ -20,6 +20,7 @@ from algotrading.quality import silver_macro as dq_silver_macro  # testy makro
 from algotrading.transform import silver_macro  # transformacja makro\
 from algotrading.features import build_features #warstwa gold 
 from algotrading.features import build_derivatives_features, build_macro_features, build_regime  # pozostałe kroki gold
+from algotrading.paper import trader as paper_trader 
 
 log = logging.getLogger(__name__)  # logger modułu
 
@@ -31,6 +32,7 @@ KLINES_PIPELINE: list[Step] = [  # łańcuch świec - co minutę
     ("dq_silver_klines", dq_silver_klines.run),  # testy jakości
     ("build_features", build_features.run),  # silver -> gold (tylko po zaliczonych testach)
     ("build_regime", build_regime.run), #plik regimes
+     ("paper_trader", paper_trader.run), #decyzje o nowych świecach
 ]
 
 DERIVATIVES_PIPELINE: list[Step] = [  # łańcuch fundingu i OI - co 5 minut

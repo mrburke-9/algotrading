@@ -44,10 +44,42 @@ class RegimeConfig(BaseModel):  # sekcja [regime]
     vol_low: float = Field(default=0.33, gt=0, lt=1)  # próg niskiej zmienności
     vol_high: float = Field(default=0.67, gt=0, lt=1)  # próg wysokiej zmienności 
 
+class BacktestConfig(BaseModel):  # sekcja [backtest]
+    strategy: str = "ema_trend_regime"  # nazwa strategii
+    start: AwareDatetime  # początek testu
+    end: AwareDatetime | None = None  # koniec testu; brak = do teraz
+    initial_capital: float = Field(default=10_000.0, gt=0)  # kapitał początkowy
+    taker_fee: float = Field(default=0.0005, ge=0)  # prowizja takera
+    slippage_bps: float = Field(default=2.0, ge=0)  # poślizg w punktach bazowych
+    risk_per_trade: float = Field(default=0.01, gt=0, le=0.05)  # ryzyko na transakcję, maks. 5 procent
+    atr_stop_mult: float = Field(default=2.0, gt=0)  # stop w wielokrotnościach ATR
+    atr_take_mult: float = Field(default=4.0, gt=0)  # take-profit w wielokrotnościach ATR
+    max_leverage: float = Field(default=1.0, gt=0, le=1.0)  # projekt zakłada brak dźwigni - walidacja nie pozwoli przekroczyć 1
+    regime_timeframe: Literal["4h", "1d"] = "1d"  # interwał reżimu
+
+class RiskConfig(BaseModel):  # sekcja [risk] - walidacja ogranicza też to, co da się wpisać w konfiguracji
+    risk_per_trade: float = Field(default=0.01, gt=0, le=0.02)  # maks. 2 procent nawet przy błędzie w konfiguracji
+    max_total_leverage: float = Field(default=1.0, gt=0, le=1.0)  # projekt: bez dźwigni
+    max_open_positions: int = Field(default=3, ge=1)  # liczba pozycji
+    daily_loss_limit: float = Field(default=0.03, gt=0, lt=1)  # dzienny limit straty
+    max_drawdown_halt: float = Field(default=0.10, gt=0, lt=1)  # próg kill switcha
+    max_data_age_minutes: float = Field(default=5.0, gt=0)  # maks. wiek danych
+    min_notional: float = Field(default=10.0, ge=0)  # minimalna pozycja
+    require_regime_alignment: bool = True  # zgodność kierunku z reżimem
+
+
+class PaperConfig(BaseModel):  # sekcja [paper]
+    account_id: str = "baseline"  # konto
+    strategy: str = "ema_trend_regime"  # strategia
+    initial_capital: float = Field(default=10_000.0, gt=0)  # kapitał startowy
+
 class AppConfig(BaseModel):  # cały plik settings.toml
     binance: BinanceConfig  # sekcja [binance]
     fred: FredConfig  # sekcja [fred]
     regime: RegimeConfig = RegimeConfig()
+    backtest: BacktestConfig #sekcja backtest
+    risk: RiskConfig = RiskConfig()  # sekcja [risk]
+    paper: PaperConfig = PaperConfig()  # sekcja [paper]
 
 def load_app_config() -> AppConfig:  # wczytuje i waliduje plik
     with SETTINGS_PATH.open("rb") as file:  # tryb binarny wymagany przez tomllib
