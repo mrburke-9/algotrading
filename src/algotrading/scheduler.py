@@ -1,5 +1,5 @@
 """Harmonogram: świece co minutę, funding i open interest co 5 minut."""
-
+import signal
 import logging  # komunikaty
 from collections.abc import Callable  # typ "funkcja"
 from datetime import datetime, timezone  # czas pierwszego uruchomienia
@@ -60,8 +60,11 @@ def run_pipeline(name: str, steps: list[Step]) -> None:  # jeden cykl łańcucha
             return  # koniec cyklu
         log.info("[%s] %s OK (pobrane: %d, zapisane: %d)", name, step_name, counters.rows_fetched, counters.rows_written)  # podsumowanie kroku
 
+def _graceful_exit(signum: int, frame: object) -> None:  # reakcja na SIGTERM
+    raise SystemExit(0)  # zamieniamy sygnał na wyjątek, który main() już obsługuje (czeka na koniec bieżących cykli)
 
 def main() -> None:  # punkt wejścia
+    signal.signal(signal.SIGTERM, _graceful_exit)
     setup_logging()  # konfiguracja logów
     scheduler = BlockingScheduler(timezone="UTC")  # czasy w UTC
     now = datetime.now(timezone.utc)  # moment startu - pierwszy cykl każdego łańcucha od razu

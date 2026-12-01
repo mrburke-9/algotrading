@@ -1,5 +1,5 @@
 """Parametry systemu z pliku config/settings.toml, walidowane przez pydantic."""
-
+import os
 import tomllib  # wbudowany parser TOML
 from datetime import date  # typ daty (sekcja [fred])
 from typing import Literal  # typ "jedna z podanych wartości"
@@ -104,7 +104,10 @@ class AppConfig(BaseModel):  # cały plik settings.toml
     paper: PaperConfig  # sekcja [paper] z listą kont
     agent: AgentConfig = AgentConfig()  # sekcja [agent]
 
-def load_app_config() -> AppConfig:  # wczytuje i waliduje plik
+def load_app_config() -> AppConfig:  # wczytuje i waliduje plik; pozwala nadpisać wybrane wartości zmiennymi środowiskowymi
     with SETTINGS_PATH.open("rb") as file:  # tryb binarny wymagany przez tomllib
         data = tomllib.load(file)  # TOML -> słownik
-    return AppConfig.model_validate(data)  # walidacja i obiekt konfiguracji
+    config = AppConfig.model_validate(data)  # walidacja
+    if url := os.environ.get("AGENT_BASE_URL"):  # w kontenerze: adres usługi ollama w sieci Dockera
+        config.agent.base_url = url  # nadpisanie wartości z settings.toml
+    return config  # konfiguracja

@@ -1,21 +1,70 @@
-name: algotrading                      
+name: algotrading                                # stała nazwa projektu
 
 services:
-  db:                                 # nazwa hosta
-    image: timescale/timescaledb:2.26.1-pg17   #wersja TimescaleDB + PostgreSQL 17
-    restart: unless-stopped           
+  db:                                            # baza - uruchamiana zawsze (lokalnie i na serwerze)
+    image: timescale/timescaledb:2.26.1-pg17     # przypięta wersja
+    restart: unless-stopped                      # podnosi się po awarii / restarcie serwera
     env_file:
-      - ../.env                       # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB z pliku poza repo
+      - ../.env                                  # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+    environment:
+      TS_TUNE_MEMORY: 4GB                        # strojenie PostgreSQL pod 4 GB RAM - reszta pamięci zostaje dla Ollamy (działa przy inicjalizacji pustej bazy)
     ports:
-      - "127.0.0.1:5432:5432"         # dostęp tylko z tej maszyny, nie z sieci
+      - "127.0.0.1:5432:5432"                    # tylko lokalnie
     volumes:
-      - timescale_data:/var/lib/postgresql/data   # dane przezywaja usunięcie kontenera
+      - timescale_data:/var/lib/postgresql/data  # trwałe dane
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s               # czas na inicjalizację przy pierwszym starcie
+      start_period: 20s
+
+  ollama:                                        # model językowy dla agenta
+    image: ollama/ollama:latest                  # przypnij konkretną wersję z Docker Hub (zakładka Tags) przed wdrożeniem
+    profiles: ["server"]                         # tylko z profilem server
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"                    # model stale w pamięci: brak ładowania przy każdej decyzji (i pamięć > 20% - instancja nie jest "bezczynna")
+    volumes:
+      - ollama_models:/root/.ollama              # pobrane modele przetrwają restart
+
+  scheduler:                                     # potok danych, paper trading, agent
+    build:
+      context: ..                                # kontekst budowania = katalog główny projektu
+      dockerfile: docker/Dockerfile
+    image: algotrading-app:latest                # nazwa obrazu (współdzielony z dashboardem)
+    profiles: ["server"]
+    restart: unless-stopped
+    env_file:
+      - ../.env                                  # hasło bazy, klucz FRED
+    environment:
+      DB_HOST: db                                # w sieci Dockera baza to usługa "db"
+      DB_PORT: "5432"                            # port wewnątrz sieci Dockera
+      AGENT_BASE_URL: http://ollama:11434        # Ollama w sieci Dockera
+    depends_on:
+      db:
+        condition: service_healthy               # start dopiero po gotowości bazy
+      ollama:
+        condition: service_started
+    command: ["sh", "-c", "python -m algotrading.migrate && python -m algotrading.scheduler"]  # najpierw migracje, potem scheduler
+    stop_grace_period: 3m                        # czas na dokończenie cyklu (odpowiedź agenta do 2 min)
+
+  dashboard:                                     # Streamlit
+    image: algotrading-app:latest                # ten sam obraz co scheduler
+    profiles: ["server"]
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8501:8501"                    # tylko lokalnie na serwerze - dostęp tunelem SSH
+    command: ["streamlit", "run", "src/algotrading/app/dashboard.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
 
 volumes:
   timescale_data:
+  ollama_models:
