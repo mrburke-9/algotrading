@@ -7,6 +7,7 @@ from typing import Literal  # typ "jedna z podanych wartości"
 from pydantic import AwareDatetime, BaseModel, Field  # modele z walidacją
 
 from algotrading.core.config import PROJECT_ROOT  # katalog główny projektu
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.toml"  # ścieżka do pliku
 
@@ -68,10 +69,31 @@ class RiskConfig(BaseModel):  # sekcja [risk] - walidacja ogranicza też to, co 
     require_regime_alignment: bool = True  # zgodność kierunku z reżimem
 
 
-class PaperConfig(BaseModel):  # sekcja [paper]
-    account_id: str = "baseline"  # konto
+class AgentConfig(BaseModel):  # sekcja [agent]
+    enabled: bool = False  # domyślnie wyłączony - projekt działa bez Ollamy
+    base_url: str = "http://localhost:11434"  # adres Ollamy
+    model: str = "qwen3:8b"  # model
+    timeout_seconds: float = Field(default=120.0, gt=0)  # limit czasu odpowiedzi
+    max_retries: int = Field(default=1, ge=0, le=3)  # ponowienia
+    prompt_version: str = "decision_v1"  # wersja promptu
+    think: bool = False  # tryb rozumowania
+
+
+class PaperAccountConfig(BaseModel):  # jeden element listy [[paper.accounts]]
+    account_id: str  # nazwa konta
     strategy: str = "ema_trend_regime"  # strategia
     initial_capital: float = Field(default=10_000.0, gt=0)  # kapitał startowy
+    use_agent: bool = False  # czy sygnały przechodzą przez agenta
+
+class PaperConfig(BaseModel):  # sekcja [paper]
+    accounts: list[PaperAccountConfig] = Field(min_length=1)  # co najmniej jedno konto
+
+    @model_validator(mode="after")  # walidacja po wczytaniu wszystkich pól
+    def unique_ids(self) -> "PaperConfig":  # nazwy kont muszą być unikalne
+        ids = [a.account_id for a in self.accounts]  # lista nazw
+        if len(ids) != len(set(ids)):  # duplikat
+            raise ValueError(f"Zduplikowane account_id w [paper]: {ids}")  # błąd konfiguracji
+        return self  # poprawna konfiguracja
 
 class AppConfig(BaseModel):  # cały plik settings.toml
     binance: BinanceConfig  # sekcja [binance]
@@ -79,7 +101,8 @@ class AppConfig(BaseModel):  # cały plik settings.toml
     regime: RegimeConfig = RegimeConfig()
     backtest: BacktestConfig #sekcja backtest
     risk: RiskConfig = RiskConfig()  # sekcja [risk]
-    paper: PaperConfig = PaperConfig()  # sekcja [paper]
+    paper: PaperConfig  # sekcja [paper] z listą kont
+    agent: AgentConfig = AgentConfig()  # sekcja [agent]
 
 def load_app_config() -> AppConfig:  # wczytuje i waliduje plik
     with SETTINGS_PATH.open("rb") as file:  # tryb binarny wymagany przez tomllib
