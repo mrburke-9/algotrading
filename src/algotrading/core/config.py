@@ -22,6 +22,7 @@ class Settings(BaseSettings):  # każde pole klasy odpowiada jednej zmiennej śr
     db_host: str = "localhost"  # DB_HOST - z Twojego komputera "localhost", z kontenera później "db"
     db_port: int = 5432  # DB_PORT - pydantic sam zamieni tekst z .env na liczbę i sprawdzi poprawność
     fred_api_key: SecretStr | None = None  # FRED_API_KEY - opcjonalny, potrzebny dopiero przy danych makro
+    dashboard_db_password: SecretStr | None = None  # DASHBOARD_DB_PASSWORD - hasło roli dashboard_ro (tylko odczyt)
 
 
 settings = Settings()  # jedna instancja tworzona przy imporcie modułu - błędy konfiguracji wychodzą od razu

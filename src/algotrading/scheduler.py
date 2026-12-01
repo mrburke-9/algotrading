@@ -43,12 +43,14 @@ DERIVATIVES_PIPELINE: list[Step] = [  # łańcuch fundingu i OI - co 5 minut
     ("dq_silver_derivatives", dq_silver_derivatives.run),  # testy jakości obu tabel
     ("build_derivatives_features", build_derivatives_features.run), #gold: cechy pochodnych
 ]
-MACRO_PIPELINE: list[Step] = [  # łańcuch makro - co 6 godzin
+MACRO_PIPELINE: list[Step] = [  # łańcuch makro - co godzinę
     ("backfill_fred", backfill_fred.run),  # FRED -> raw
     ("transform_silver_macro", silver_macro.run),  # raw -> silver
     ("dq_silver_macro", dq_silver_macro.run),  # testy jakości
-    ("build_derivatives_features", build_derivatives_features.run),
-    ("build_macro_features", build_macro_features.run),  
+    ("build_macro_features", build_macro_features.run),  # silver -> gold: cechy makro
+]
+DQ_FULL_PIPELINE: list[Step] = [  # pełny przegląd jakości - raz na dobę
+    ("dq_silver_klines_full", dq_silver_klines.run_full),  # testy świec na całej historii
 ]
 
 def run_pipeline(name: str, steps: list[Step]) -> None:  # jeden cykl łańcucha; błąd kroku przerywa tylko ten cykl
@@ -85,12 +87,12 @@ def main() -> None:  # punkt wejścia
         max_instances=1, coalesce=True, misfire_grace_time=120,  # większa tolerancja spóźnienia przy rzadszym cyklu
         next_run_time=now,  # pierwszy cykl od razu
     )
-    scheduler.add_job(  # łańcuch makro
+    scheduler.add_job(  # pełny przegląd jakości
         run_pipeline,  # funkcja
-        CronTrigger(minute=7, second=40, timezone="UTC"),  # co godzinę w 7. minucie - opóźnienie po restarcie maks. ok. godziny  
-        id="pipeline_macro",  # identyfikator
-        max_instances=1, coalesce=True, misfire_grace_time=600,  # przy rzadkim cyklu duża tolerancja spóźnienia
-        next_run_time=now,  # pierwszy cykl od razu
+        CronTrigger(hour=3, minute=17, second=50, timezone="UTC"),  # raz na dobę o 3:17 UTC
+        args=["dq_full", DQ_FULL_PIPELINE],  # argumenty funkcji
+        id="pipeline_dq_full",  # identyfikator
+        max_instances=1, coalesce=True, misfire_grace_time=3600,  # jeśli przegapiony, może ruszyć do godziny później
     )
 
     log.info("Scheduler uruchomiony: świece co 1 min, funding i OI co 5 min. Ctrl+C kończy po bieżących cyklach.")  # informacja

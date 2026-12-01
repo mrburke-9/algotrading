@@ -17,7 +17,7 @@ SYMBOLS = load_app_config().binance.symbols  # symbole z settings.toml
 
 @st.cache_data(ttl=60, show_spinner=False)  # wynik zapamiętany na 60 s - kolejne odświeżenia strony nie obciążają bazy
 def query(sql: str, params: tuple = ()) -> pd.DataFrame:  # zapytanie SQL -> tabela pandas
-    with get_connection(autocommit=True) as conn:  # połączenie tylko do odczytu w praktyce (same SELECT)
+    with get_connection(autocommit=True, readonly=True) as conn:  # konto dashboard_ro - baza sama blokuje każdy zapis  # połączenie tylko do odczytu w praktyce (same SELECT)
         cur = conn.execute(sql, params)  # wykonanie
         columns = [c.name for c in cur.description]  # nazwy kolumn z wyniku
         return pd.DataFrame(cur.fetchall(), columns=columns)  # tabela

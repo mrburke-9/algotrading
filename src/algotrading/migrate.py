@@ -4,9 +4,9 @@ import hashlib  # liczenie sumy kontrolnej treści pliku
 import logging  # komunikaty o przebiegu działania
 import re  # wyrażenia regularne do sprawdzania nazw plików
 import sys  # ustawienie kodu wyjścia programu
-
-from algotrading.core.config import PROJECT_ROOT  # katalog główny projektu
-from algotrading.core.db import get_connection  # funkcja tworząca połączenie z bazą
+from psycopg import sql
+from algotrading.core.config import PROJECT_ROOT, settings  # katalog główny projektu i konfiguracja z .env
+from algotrading.core.db import DASHBOARD_ROLE, get_connection  # nazwa roli dashboardu i funkcja tworząca połączenie
 
 MIGRATIONS_DIR = PROJECT_ROOT / "migrations"  # folder z plikami .sql
 FILENAME_PATTERN = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")  # wymagany format nazwy: 3 cyfry, podkreślnik, nazwa małymi literami, .sql
@@ -79,7 +79,24 @@ def migrate() -> int:  # wykonuje oczekujące migracje i zwraca ich liczbę
                 )
             log.info("OK: %s", name)  # komunikat po zatwierdzeniu transakcji
         return len(pending)  # liczba wykonanych migracji
-
+    
+def sync_dashboard_password() -> None:  # ustawia hasło roli dashboard_ro na wartość z .env
+    if settings.dashboard_db_password is None:  # brak hasła w .env
+        log.warning("Brak DASHBOARD_DB_PASSWORD - pomijam ustawienie hasła roli %s", DASHBOARD_ROLE)  # ostrzeżenie zamiast błędu
+        return  # koniec
+    password = settings.dashboard_db_password.get_secret_value()  # jawna wartość tylko lokalnie, w pamięci
+    with get_connection(autocommit=True) as conn:  # główne konto - ma prawo zmieniać role
+        exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (DASHBOARD_ROLE,)).fetchone()  # czy rola istnieje
+        if exists is None:  # migracja 011 jeszcze nie wykonana
+            log.warning("Rola %s nie istnieje - pomijam ustawienie hasła", DASHBOARD_ROLE)  # ostrzeżenie
+            return  # koniec
+        hashed = conn.pgconn.encrypt_password(  # skrót SCRAM liczony po stronie klienta - jawne hasło nie trafia do bazy ani jej logów
+            password.encode(), DASHBOARD_ROLE.encode(), b"scram-sha-256"  # hasło, nazwa roli, algorytm
+        ).decode()  # bajty -> tekst
+        conn.execute(  # zapis skrótu jako hasła roli
+            sql.SQL("ALTER ROLE {} WITH PASSWORD {}").format(sql.Identifier(DASHBOARD_ROLE), sql.Literal(hashed))  # bezpieczne wstawienie nazwy i wartości
+        )
+    log.info("Ustawiono hasło roli %s", DASHBOARD_ROLE)  # potwierdzenie (bez wartości hasła)
 
 def main() -> None:  # punkt wejścia przy uruchomieniu z terminala
     logging.basicConfig(  # podstawowa konfiguracja logowania na konsolę
@@ -88,6 +105,7 @@ def main() -> None:  # punkt wejścia przy uruchomieniu z terminala
     )
     try:  # przechwytujemy każdy błąd, żeby zakończyć się czytelnie
         count = migrate()  # właściwa praca
+        sync_dashboard_password()  # po migracjach: hasło roli dashboardu z .env
     except Exception:  # dowolny błąd: SQL, połączenie, nazwa pliku...
         log.exception("Migracja nie powiodła się")  # wypisuje komunikat razem z pełnym śladem błędu
         sys.exit(1)  # niezerowy kod wyjścia = błąd widoczny dla skryptów i przyszłego orkiestratora

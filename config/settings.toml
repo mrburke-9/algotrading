@@ -101,11 +101,11 @@ require_regime_alignment = true                  # kierunek musi być zgodny z r
 enabled = true                                   # wyłączony = konto z agentem nie otwiera pozycji (reszta działa)
 base_url = "http://localhost:11434"              # adres Ollamy
 model = "qwen3:8b"                               # model
-timeout_seconds = 120                            # maks. czas odpowiedzi
+timeout_seconds = 300                            # maks. czas odpowiedzi
 max_retries = 1                                  # ponowienia przy błędzie sieci / HTTP
 prompt_version = "decision_v1"                   # plik promptu w agents/prompts/
 think = false                                    # tryb rozumowania Qwen3 (wolniejszy); uzasadnienie i tak jest w polu reasoning
-timeout_seconds = 300
+
 
 [[paper.accounts]]                               # konto bazowe: strategia bez agenta
 account_id = "baseline"
