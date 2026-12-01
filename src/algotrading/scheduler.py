@@ -84,8 +84,7 @@ def main() -> None:  # punkt wejścia
     )
     scheduler.add_job(  # łańcuch makro
         run_pipeline,  # funkcja
-        CronTrigger(hour="*/6", minute=7, second=40, timezone="UTC"),  # co 6 godzin; nietypowa minuta, żeby nie kolidować z innymi łańcuchami
-        args=["macro", MACRO_PIPELINE],  # argumenty
+        CronTrigger(minute=7, second=40, timezone="UTC"),  # co godzinę w 7. minucie - opóźnienie po restarcie maks. ok. godziny  
         id="pipeline_macro",  # identyfikator
         max_instances=1, coalesce=True, misfire_grace_time=600,  # przy rzadkim cyklu duża tolerancja spóźnienia
         next_run_time=now,  # pierwszy cykl od razu

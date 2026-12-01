@@ -158,15 +158,22 @@ with tab_perf:  # pytanie 2
         FROM paper.positions WHERE status = 'open' ORDER BY entry_time DESC
     """)  # otwarte pozycje
     st.markdown("**Otwarte pozycje**")  # nagłówek
-    st.dataframe(open_pos, hide_index=True) if not open_pos.empty else st.caption("Brak otwartych pozycji.")  # tabela albo informacja
+    if open_pos.empty:  # brak pozycji
+        st.caption("Brak otwartych pozycji.")  # informacja
+    else:  # są pozycje
+        st.dataframe(open_pos, hide_index=True)  # tabela
 
     closed = query("""
         SELECT account_id, symbol, CASE side WHEN 1 THEN 'long' ELSE 'short' END AS side,
                entry_time, exit_time, exit_reason, round(net_pnl::numeric, 2)::float8 AS net_pnl
         FROM paper.positions WHERE status = 'closed' ORDER BY exit_time DESC LIMIT 20
     """)  # ostatnie zamknięte
+
     st.markdown("**Ostatnie zamknięte transakcje**")  # nagłówek
-    st.dataframe(closed, hide_index=True) if not closed.empty else st.caption("Brak zamkniętych transakcji.")  # tabela albo informacja
+    if closed.empty:  # brak transakcji
+        st.caption("Brak zamkniętych transakcji.")  # informacja
+    else:  # są transakcje
+        st.dataframe(closed, hide_index=True)  # tabela
 
     st.divider()  # linia
     st.markdown("**Ostatni backtest (strategia vs buy & hold)**")  # nagłówek
@@ -296,4 +303,7 @@ with tab_quality:  # pytanie 4
         FROM meta.pipeline_runs WHERE status = 'failed' ORDER BY started_at DESC LIMIT 10
     """)  # ostatnie błędy
     st.markdown("**Ostatnie błędy**")  # nagłówek
-    st.dataframe(errors, hide_index=True) if not errors.empty else st.caption("Brak błędów.")  # tabela albo informacja
+    if errors.empty:  # brak błędów
+        st.caption("Brak błędów.")  # informacja
+    else:  # są błędy
+        st.dataframe(errors, hide_index=True)  # tabela
