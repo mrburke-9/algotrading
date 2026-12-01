@@ -1,70 +1,66 @@
-name: algotrading                                # stała nazwa projektu
+name: algotrading                                         # nazwa projektu compose (prefiks kontenerów i wolumenów)
 
-services:
-  db:                                            # baza - uruchamiana zawsze (lokalnie i na serwerze)
-    image: timescale/timescaledb:2.26.1-pg17     # przypięta wersja
-    restart: unless-stopped                      # podnosi się po awarii / restarcie serwera
-    env_file:
-      - ../.env                                  # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
-    environment:
-      TS_TUNE_MEMORY: 4GB                        # strojenie PostgreSQL pod 4 GB RAM - reszta pamięci zostaje dla Ollamy (działa przy inicjalizacji pustej bazy)
-    ports:
-      - "127.0.0.1:5432:5432"                    # tylko lokalnie
-    volumes:
-      - timescale_data:/var/lib/postgresql/data  # trwałe dane
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+services:                                                 # definicje usług
+  db:                                                     # baza TimescaleDB
+    image: timescale/timescaledb:2.26.1-pg17              # przypięta wersja obrazu bazy
+    restart: unless-stopped                               # wstaje sama po awarii/restarcie, chyba że zatrzymana ręcznie
+    env_file: ../.env                                     # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB z .env
+    environment:                                          # dodatkowe zmienne dla kontenera
+      TS_TUNE_MEMORY: 2GB                                 # ile RAM ma założyć automatyczny tuning Postgresa
+    ports:                                                # mapowanie portów
+      - "127.0.0.1:5432:5432"                             # baza dostępna tylko lokalnie, nie z internetu
+    volumes:                                              # trwałe dane
+      - timescale_data:/var/lib/postgresql/data           # katalog danych Postgresa w nazwanym wolumenie
+    healthcheck:                                          # sprawdzanie, czy baza przyjmuje połączenia
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]  # $$ = zmienna z kontenera, nie z compose
+      interval: 10s                                       # co ile sprawdzać
+      timeout: 5s                                         # ile czekać na odpowiedź
+      retries: 10                                         # ile nieudanych prób = unhealthy
 
-  ollama:                                        # model językowy dla agenta
-    image: ollama/ollama:latest                  # przypnij konkretną wersję z Docker Hub (zakładka Tags) przed wdrożeniem
-    profiles: ["server"]                         # tylko z profilem server
-    restart: unless-stopped
-    environment:
-      OLLAMA_KEEP_ALIVE: "-1"                    # model stale w pamięci: brak ładowania przy każdej decyzji (i pamięć > 20% - instancja nie jest "bezczynna")
-    volumes:
-      - ollama_models:/root/.ollama              # pobrane modele przetrwają restart
+  ollama:                                                 # serwer modelu językowego
+    image: ollama/ollama:WERSJA                           # WERSJA = konkretny tag z Docker Hub (patrz niżej)
+    profiles: ["server"]                                  # startuje tylko z --profile server
+    restart: unless-stopped                               # wstaje sam po restarcie
+    environment:                                          # zmienne Ollamy
+      OLLAMA_KEEP_ALIVE: "-1"                             # model zostaje w RAM na stałe (brak zimnego startu)
+    volumes:                                              # trwałe dane
+      - ollama_models:/root/.ollama                       # pobrane modele przetrwają restart kontenera
 
-  scheduler:                                     # potok danych, paper trading, agent
-    build:
-      context: ..                                # kontekst budowania = katalog główny projektu
-      dockerfile: docker/Dockerfile
-    image: algotrading-app:latest                # nazwa obrazu (współdzielony z dashboardem)
-    profiles: ["server"]
-    restart: unless-stopped
-    env_file:
-      - ../.env                                  # hasło bazy, klucz FRED
-    environment:
-      DB_HOST: db                                # w sieci Dockera baza to usługa "db"
-      DB_PORT: "5432"                            # port wewnątrz sieci Dockera
-      AGENT_BASE_URL: http://ollama:11434        # Ollama w sieci Dockera
-    depends_on:
-      db:
-        condition: service_healthy               # start dopiero po gotowości bazy
-      ollama:
-        condition: service_started
-    command: ["sh", "-c", "python -m algotrading.migrate && python -m algotrading.scheduler"]  # najpierw migracje, potem scheduler
-    stop_grace_period: 3m                        # czas na dokończenie cyklu (odpowiedź agenta do 2 min)
+  scheduler:                                              # pipeline + paper trading
+    build:                                                # budowa obrazu aplikacji
+      context: ..                                         # kontekst = katalog główny repo
+      dockerfile: docker/Dockerfile                       # ścieżka do Dockerfile względem kontekstu
+    image: algotrading-app:latest                         # nazwa zbudowanego obrazu (współdzielona z dashboardem)
+    profiles: ["server"]                                  # tylko z --profile server
+    restart: unless-stopped                               # wstaje sam po awarii/restarcie
+    env_file: ../.env                                     # dane logowania do bazy i klucz FRED
+    environment:                                          # nadpisania dla środowiska kontenerowego
+      DB_HOST: db                                         # baza po nazwie usługi w sieci compose
+      DB_PORT: "5432"                                     # port bazy wewnątrz sieci
+      AGENT_BASE_URL: http://ollama:11434                 # Ollama po nazwie usługi (nadpisuje settings.toml)
+    depends_on:                                           # kolejność startu
+      db:                                                 # czekaj na bazę
+        condition: service_healthy                        # dopiero gdy healthcheck przejdzie
+      ollama:                                             # i na Ollamę
+        condition: service_started                        # wystarczy, że kontener wystartował
+    command: sh -c "python -m algotrading.migrate && exec python -m algotrading.scheduler"  # migracje, potem scheduler
+    stop_grace_period: 6m                                 # czas na dokończenie cyklu (agent) przed zabiciem
 
-  dashboard:                                     # Streamlit
-    image: algotrading-app:latest                # ten sam obraz co scheduler
-    profiles: ["server"]
-    restart: unless-stopped
-    env_file:
-      - ../.env
-    environment:
-      DB_HOST: db
-      DB_PORT: "5432"
-    depends_on:
-      db:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:8501:8501"                    # tylko lokalnie na serwerze - dostęp tunelem SSH
-    command: ["streamlit", "run", "src/algotrading/app/dashboard.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+  dashboard:                                              # aplikacja Streamlit
+    image: algotrading-app:latest                         # ten sam obraz co scheduler
+    profiles: ["server"]                                  # tylko z --profile server
+    restart: unless-stopped                               # wstaje sam po restarcie
+    env_file: ../.env                                     # dane logowania do bazy
+    environment:                                          # nadpisania
+      DB_HOST: db                                         # baza po nazwie usługi
+      DB_PORT: "5432"                                     # port bazy
+    depends_on:                                           # kolejność startu
+      db:                                                 # czekaj na bazę
+        condition: service_healthy                        # gdy healthcheck przejdzie
+    ports:                                                # mapowanie portów
+      - "127.0.0.1:8501:8501"                             # tylko lokalnie; dostęp przez tunel SSH
+    command: streamlit run src/algotrading/app/dashboard.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true  # start dashboardu
 
-volumes:
-  timescale_data:
-  ollama_models:
+volumes:                                                  # nazwane wolumeny
+  timescale_data:                                         # dane bazy
+  ollama_models:                                          # modele Ollamy

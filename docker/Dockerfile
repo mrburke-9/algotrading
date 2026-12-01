@@ -2,7 +2,7 @@
 FROM python:3.12-slim
 
 # Menedżer zależności uv (przypięta wersja = powtarzalny obraz)
-COPY --from=ghcr.io/astral-sh/uv:X.Y.Z /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /usr/local/bin/uv
 
 # Katalog aplikacji
 WORKDIR /app
