@@ -110,4 +110,6 @@ def load_app_config() -> AppConfig:  # wczytuje i waliduje plik; pozwala nadpisa
     config = AppConfig.model_validate(data)  # walidacja
     if url := os.environ.get("AGENT_BASE_URL"):  # w kontenerze: adres usługi ollama w sieci Dockera
         config.agent.base_url = url  # nadpisanie wartości z settings.toml
+    if model := os.environ.get("AGENT_MODEL"):  # na serwerze: mniejszy model z .env (np. qwen3:4b)
+        config.agent.model = model  # nadpisanie wartości z settings.toml
     return config  # konfiguracja

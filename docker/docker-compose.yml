@@ -18,7 +18,7 @@ services:                                                 # definicje usług
       retries: 10                                         # ile nieudanych prób = unhealthy
 
   ollama:                                                 # serwer modelu językowego
-    image: ollama/ollama:WERSJA                           # WERSJA = konkretny tag z Docker Hub (patrz niżej)
+    image:    ollama/ollama:0.40.15                                  # WERSJA = konkretny tag z Docker Hub (patrz niżej)
     profiles: ["server"]                                  # startuje tylko z --profile server
     restart: unless-stopped                               # wstaje sam po restarcie
     environment:                                          # zmienne Ollamy
