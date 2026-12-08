@@ -87,6 +87,14 @@ def main() -> None:  # punkt wejścia
         max_instances=1, coalesce=True, misfire_grace_time=120,  # większa tolerancja spóźnienia przy rzadszym cyklu
         next_run_time=now,  # pierwszy cykl od razu
     )
+    scheduler.add_job(  # łańcuch makro
+        run_pipeline,  # funkcja
+        CronTrigger(minute=7, second=40, timezone="UTC"),  # co godzinę w 7. minucie 40. sekundzie
+        args=["macro", MACRO_PIPELINE],  # argumenty funkcji: nazwa i kroki
+        id="pipeline_macro",  # identyfikator zadania
+        max_instances=1, coalesce=True, misfire_grace_time=600,  # przy rzadkim cyklu duża tolerancja spóźnienia
+        next_run_time=now,  # pierwszy cykl od razu
+    )
     scheduler.add_job(  # pełny przegląd jakości
         run_pipeline,  # funkcja
         CronTrigger(hour=3, minute=17, second=50, timezone="UTC"),  # raz na dobę o 3:17 UTC
@@ -95,7 +103,7 @@ def main() -> None:  # punkt wejścia
         max_instances=1, coalesce=True, misfire_grace_time=3600,  # jeśli przegapiony, może ruszyć do godziny później
     )
 
-    log.info("Scheduler uruchomiony: świece co 1 min, funding i OI co 5 min. Ctrl+C kończy po bieżących cyklach.")  # informacja
+    log.info("Scheduler uruchomiony: świece co 1 min, funding i OI co 5 min, makro co godzinę, pełne DQ raz na dobę. Ctrl+C kończy po bieżących cyklach.")  # informacja
     try:  # praca do przerwania
         scheduler.start()  # blokuje program i uruchamia zadania
     except (KeyboardInterrupt, SystemExit):  # Ctrl+C
