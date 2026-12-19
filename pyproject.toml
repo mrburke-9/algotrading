@@ -1,10 +1,10 @@
 [project]
 name = "algotrading"
 version = "0.1.0"
-description = "Add your description here"
+description = "Potok danych i system paper tradingu dla kryptowalut (BTC, ETH, SOL) - projekt zaliczeniowy z Inżynierii danych"
 readme = "README.md"
 authors = [
-    { email = "357420737+mrburke-9@users.noreply.github.com" }
+    { name = "Marek Kilarski" }
 ]
 requires-python = ">=3.12"
 dependencies = [
