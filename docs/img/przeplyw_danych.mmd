@@ -1,0 +1,64 @@
+%%{init: {"flowchart": {"wrappingWidth": 340, "nodeSpacing": 40, "rankSpacing": 45}}}%%
+flowchart TB
+    classDef src fill:#e8f1fb,stroke:#4a7fb5,color:#1b3a5c
+    classDef raw fill:#f3e9dc,stroke:#a0784a,color:#4a3420
+    classDef silver fill:#eceff1,stroke:#78909c,color:#263238
+    classDef gold fill:#fff4d6,stroke:#c9a227,color:#5c4a0b
+    classDef proc fill:#ffffff,stroke:#555555,color:#222222
+    classDef out fill:#e6f4ea,stroke:#4c9a5f,color:#1e4d2b
+    classDef meta fill:#f1e8f7,stroke:#8e6bb0,color:#3d2a52
+
+    BIN["Binance Futures API<br/>świece 1m · funding · OI 5m"]:::src
+    FRED["FRED API<br/>7 serii makro"]:::src
+
+    subgraph L1["1 · raw – odpowiedzi API bez zmian"]
+        RAW["binance_klines · binance_funding<br/>binance_open_interest · fred_observations"]:::raw
+    end
+
+    subgraph L2["2 · silver – typy, UTC, deduplikacja"]
+        SIL["klines · funding_rates · open_interest<br/>macro_series · macro_observations"]:::silver
+    end
+
+    DQ{"Testy jakości<br/>18 reguł"}:::proc
+
+    subgraph L3["3 · gold – dane do decyzji"]
+        CAG["candles 15m · 1h · 4h · 1d"]:::gold
+        FEAT["features · derivatives_features<br/>macro_features · market_regime"]:::gold
+    end
+
+    subgraph L4["4 · decyzje"]
+        STRAT["Strategia<br/>EMA 20/50 + reżim"]:::proc
+        RISK["Risk manager"]:::proc
+        LLM["Agent LLM<br/>Ollama · qwen3"]:::proc
+        BTE["Silnik backtestu"]:::proc
+    end
+
+    subgraph L5["5 · wyniki"]
+        PAPER["paper<br/>accounts · positions · decisions · equity"]:::out
+        AG["agents.calls"]:::out
+        BT["backtest<br/>runs · trades · equity"]:::out
+    end
+
+    META["meta<br/>pipeline_runs · watermarks · dq_results"]:::meta
+    DASH["Dashboard Streamlit<br/>4 zakładki · konto dashboard_ro"]:::out
+
+    BIN --> RAW
+    FRED --> RAW
+    RAW --> SIL --> DQ
+    DQ -- "zaliczone" --> CAG --> FEAT
+    DQ -. "błąd: stop łańcucha" .-> META
+    FEAT --> STRAT --> RISK
+    RISK -- "konto baseline" --> PAPER
+    RISK -- "konto agent" --> LLM --> PAPER
+    LLM --> AG
+    FEAT --> BTE --> BT
+    PAPER --> DASH
+    AG --> DASH
+    BT --> DASH
+    META --> DASH
+
+    style L1 fill:#faf7f2,stroke:#d8c8b0
+    style L2 fill:#f7f8f9,stroke:#cfd8dc
+    style L3 fill:#fffcf2,stroke:#e6d38f
+    style L4 fill:#fafafa,stroke:#d0d0d0
+    style L5 fill:#f5fbf6,stroke:#b9dcc2

@@ -1,0 +1,28 @@
+%%{init: {"flowchart": {"wrappingWidth": 340, "nodeSpacing": 40, "rankSpacing": 45}}}%%
+flowchart LR
+    classDef ext fill:#e8f1fb,stroke:#4a7fb5,color:#1b3a5c
+    classDef svc fill:#ffffff,stroke:#555555,color:#222222
+    classDef db fill:#fff4d6,stroke:#c9a227,color:#5c4a0b
+    classDef user fill:#e6f4ea,stroke:#4c9a5f,color:#1e4d2b
+
+    USER["Komputer operatora<br/>przeglądarka: localhost:8502"]:::user
+
+    subgraph VM["AWS EC2 · m7i-flex.large (2 vCPU, 8 GB) · eu-north-1 · Ubuntu 24.04 · Docker Compose"]
+        DSH["dashboard<br/>Streamlit · 127.0.0.1:8501"]:::svc
+        DBC[("db<br/>TimescaleDB · 127.0.0.1:5432")]:::db
+        SCH["scheduler<br/>migrate + APScheduler"]:::svc
+        OL["ollama<br/>qwen3:4b"]:::svc
+    end
+
+    subgraph NET["Internet"]
+        EXT["Binance API · FRED API"]:::ext
+    end
+
+    USER == "SSH :22 (tylko IP operatora) + tunel 8502→8501" ==> DSH
+    DSH -- "odczyt · dashboard_ro" --> DBC
+    SCH -- "zapis" --> DBC
+    SCH -- "kontekst → decyzja JSON" --> OL
+    SCH -- "HTTPS" --> EXT
+
+    style VM fill:#fafafa,stroke:#bdbdbd
+    style NET fill:#f4f8fc,stroke:#bcd0e6
