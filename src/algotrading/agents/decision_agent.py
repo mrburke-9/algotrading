@@ -1,57 +1,57 @@
 """Agent decyzyjny: kontekst -> LLM -> walidacja schematu -> zapis wywołania. Nigdy nie zgłasza wyjątku do pętli handlowej."""
 
-import hashlib  # skrót treści promptu
-import json  # serializacja kontekstu
-import logging  # komunikaty
-from dataclasses import dataclass  # wynik
-from datetime import datetime  # świeca decyzji
-from pathlib import Path  # ścieżka do promptów
-from typing import Any  # kontekst
+import hashlib
+import json
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-import psycopg  # typ połączenia (do adnotacji)
-from psycopg.types.json import Jsonb  # zapis do jsonb
+import psycopg
+from psycopg.types.json import Jsonb
 
-from algotrading.agents.llm_client import LLMResponse, OllamaClient  # klient modelu
-from algotrading.agents.schema import AgentDecision, safe_reject  # schemat i decyzja awaryjna
-from algotrading.core.app_config import AgentConfig  # konfiguracja
+from algotrading.agents.llm_client import LLMResponse, OllamaClient
+from algotrading.agents.schema import AgentDecision, safe_reject
+from algotrading.core.app_config import AgentConfig
 
-log = logging.getLogger(__name__)  # logger modułu
+log = logging.getLogger(__name__)
 
-PROMPTS_DIR = Path(__file__).parent / "prompts"  # folder z promptami (obok tego pliku)
+PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
 @dataclass(frozen=True)
-class AgentResult:  # wynik pracy agenta
-    decision: AgentDecision  # decyzja (zawsze poprawna - w razie błędu safe_reject)
-    call_id: int  # identyfikator wpisu w agents.calls
-    ok: bool  # False = decyzja awaryjna po błędzie
+class AgentResult:
+    decision: AgentDecision
+    call_id: int
+    ok: bool
 
 
-def load_prompt(version: str) -> tuple[str, str]:  # treść promptu i jej skrót
-    text = (PROMPTS_DIR / f"{version}.md").read_text(encoding="utf-8")  # plik promptu
-    return text, hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]  # skrót wykrywa zmianę treści bez zmiany nazwy
+def load_prompt(version: str) -> tuple[str, str]:
+    text = (PROMPTS_DIR / f"{version}.md").read_text(encoding="utf-8")
+    return text, hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-def evaluate_signal(  # pyta agenta o propozycję; zawsze zwraca wynik
+def evaluate_signal(
     conn: psycopg.Connection, cfg: AgentConfig, account_id: str, symbol: str,
     bar: datetime, side: int, context: dict[str, Any],
 ) -> AgentResult:
-    prompt, prompt_hash = "", "missing"  # wartości na wypadek braku pliku
-    meta: LLMResponse | None = None  # metadane odpowiedzi
-    parsed: AgentDecision | None = None  # poprawna decyzja
-    error: str | None = None  # opis błędu
-    try:  # CELOWO szeroki blok: żaden błąd agenta nie może przerwać handlu
-        prompt, prompt_hash = load_prompt(cfg.prompt_version)  # prompt
-        user = json.dumps(context, ensure_ascii=False, indent=1, default=str)  # kontekst jako czytelny JSON
-        with OllamaClient(cfg.base_url, cfg.model, cfg.timeout_seconds, cfg.max_retries, cfg.think) as client:  # klient
-            meta = client.chat(prompt, user, AgentDecision.model_json_schema())  # zapytanie ze schematem
-        parsed = AgentDecision.model_validate_json(meta.content)  # walidacja odpowiedzi
-    except Exception as exc:  # timeout, brak Ollamy, zły JSON, niespójna decyzja...
-        error = f"{type(exc).__name__}: {exc}"[:1000]  # opis błędu (przycięty)
-        log.warning("Agent %s %s: błąd - bezpieczne odrzucenie (%s)", account_id, symbol, error)  # komunikat
+    prompt, prompt_hash = "", "missing"
+    meta: LLMResponse | None = None
+    parsed: AgentDecision | None = None
+    error: str | None = None
+    try:
+        prompt, prompt_hash = load_prompt(cfg.prompt_version)
+        user = json.dumps(context, ensure_ascii=False, indent=1, default=str)
+        with OllamaClient(cfg.base_url, cfg.model, cfg.timeout_seconds, cfg.max_retries, cfg.think) as client:
+            meta = client.chat(prompt, user, AgentDecision.model_json_schema())
+        parsed = AgentDecision.model_validate_json(meta.content)
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"[:1000]
+        log.warning("Agent %s %s: błąd - bezpieczne odrzucenie (%s)", account_id, symbol, error)
 
-    decision = parsed if parsed is not None else safe_reject(f"agent_error: {error}")  # awaria = odrzucenie
-    call_id = conn.execute(  # zapis wywołania - także nieudanego
+    decision = parsed if parsed is not None else safe_reject(f"agent_error: {error}")
+    call_id = conn.execute(
         """
         INSERT INTO agents.calls (account_id, symbol, bar, proposed_side, model, prompt_version, prompt_hash,
             context, raw_output, decision, error, latency_ms, prompt_tokens, completion_tokens)
@@ -60,12 +60,12 @@ def evaluate_signal(  # pyta agenta o propozycję; zawsze zwraca wynik
         """,
         (
             account_id, symbol, bar, side, meta.model if meta else cfg.model, cfg.prompt_version, prompt_hash,
-            Jsonb(context), meta.content if meta else None,  # surowa odpowiedź (jeśli przyszła)
-            Jsonb(parsed.model_dump()) if parsed else None, error,  # decyzja ALBO błąd (wymusza to CHECK w tabeli)
+            Jsonb(context), meta.content if meta else None,
+            Jsonb(parsed.model_dump()) if parsed else None, error,
             meta.latency_ms if meta else None, meta.prompt_tokens if meta else None, meta.completion_tokens if meta else None,
         ),
-    ).fetchone()[0]  # identyfikator wywołania
-    if parsed:  # udana decyzja
+    ).fetchone()[0]
+    if parsed:
         log.info("Agent %s %s: %s x%.2f (pewność %.2f) - %s", account_id, symbol, decision.decision,
-                 decision.size_factor, decision.confidence, decision.reasoning)  # komunikat
-    return AgentResult(decision, call_id, parsed is not None)  # wynik
+                 decision.size_factor, decision.confidence, decision.reasoning)
+    return AgentResult(decision, call_id, parsed is not None)

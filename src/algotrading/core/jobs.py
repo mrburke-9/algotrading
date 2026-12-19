@@ -1,46 +1,46 @@
 """Wspólny szkielet zadań potoku: rejestr uruchomienia, obsługa błędów, uruchamianie z terminala."""
 
-import logging  # komunikaty
-import sys  # kod wyjścia przy uruchomieniu z terminala
-from collections.abc import Callable  # typ "funkcja"
-from typing import Any  # parametry uruchomienia
-from uuid import UUID  # typ identyfikatora uruchomienia
+import logging
+import sys
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
 
-import psycopg  # typ połączenia (do adnotacji)
+import psycopg
 
-from algotrading.core.db import get_connection  # połączenie z bazą
-from algotrading.core.log_setup import setup_logging  # konfiguracja logów
-from algotrading.core.runs import RunCounters, finish_run, start_run  # rejestr uruchomień
+from algotrading.core.db import get_connection
+from algotrading.core.log_setup import setup_logging
+from algotrading.core.runs import RunCounters, finish_run, start_run
 
-log = logging.getLogger(__name__)  # logger modułu
+log = logging.getLogger(__name__)
 
-Work = Callable[[psycopg.Connection, UUID, RunCounters], None]  # typ funkcji wykonującej właściwą pracę zadania
-
-
-def run_job(job_name: str, params: dict[str, Any], work: Work) -> RunCounters:  # wykonuje zadanie z pełną rejestracją
-    counters = RunCounters()  # zerowe liczniki
-    with get_connection(autocommit=True) as conn:  # autocommit: wpis uruchomienia zapisany od razu
-        run_id = start_run(conn, job_name, params)  # status 'running'
-        try:  # właściwa praca
-            work(conn, run_id, counters)  # funkcja przekazana przez moduł zadania
-        except KeyboardInterrupt:  # Ctrl+C
-            finish_run(conn, run_id, "aborted", counters, "Przerwane przez użytkownika")  # zapis przerwania
-            raise  # przekazujemy dalej - wywołujący zdecyduje, co zrobić
-        except Exception as exc:  # dowolny błąd
-            finish_run(conn, run_id, "failed", counters, f"{type(exc).__name__}: {exc}")  # zapis błędu (typ + treść)
-            raise  # przekazujemy dalej - scheduler przerwie łańcuch, terminal pokaże błąd
-        finish_run(conn, run_id, "success", counters)  # sukces
-    return counters  # liczniki dla wywołującego (np. do logów schedulera)
+Work = Callable[[psycopg.Connection, UUID, RunCounters], None]
 
 
-def cli(run: Callable[[], object]) -> None:  # uruchamia zadanie z terminala: logi + czytelny kod wyjścia
-    setup_logging()  # konfiguracja logów
-    try:  # wykonanie
-        counters = run()  # funkcja run() modułu
-        log.info("Zakończono: %s", counters)  # podsumowanie
-    except KeyboardInterrupt:  # Ctrl+C
-        log.warning("Przerwano przez użytkownika")  # komunikat
-        sys.exit(130)  # standardowy kod po Ctrl+C
-    except Exception:  # dowolny błąd
-        log.exception("Zadanie zakończone błędem")  # pełny ślad
-        sys.exit(1)  # kod błędu
+def run_job(job_name: str, params: dict[str, Any], work: Work) -> RunCounters:
+    counters = RunCounters()
+    with get_connection(autocommit=True) as conn:
+        run_id = start_run(conn, job_name, params)
+        try:
+            work(conn, run_id, counters)
+        except KeyboardInterrupt:
+            finish_run(conn, run_id, "aborted", counters, "Przerwane przez użytkownika")
+            raise
+        except Exception as exc:
+            finish_run(conn, run_id, "failed", counters, f"{type(exc).__name__}: {exc}")
+            raise
+        finish_run(conn, run_id, "success", counters)
+    return counters
+
+
+def cli(run: Callable[[], object]) -> None:
+    setup_logging()
+    try:
+        counters = run()
+        log.info("Zakończono: %s", counters)
+    except KeyboardInterrupt:
+        log.warning("Przerwano przez użytkownika")
+        sys.exit(130)
+    except Exception:
+        log.exception("Zadanie zakończone błędem")
+        sys.exit(1)

@@ -1,62 +1,62 @@
 """Klient Ollamy: wymuszony schemat JSON, temperatura 0, timeout, ponowienia, metadane wywołania."""
 
-import time  # pomiar czasu odpowiedzi
-from dataclasses import dataclass  # wynik wywołania
-from typing import Any  # schemat JSON
+import time
+from dataclasses import dataclass
+from typing import Any
 
-import httpx  # zapytania HTTP
+import httpx
 
 
-class LLMError(Exception):  # błąd komunikacji z modelem
+class LLMError(Exception):
     """Nie udało się uzyskać odpowiedzi od modelu."""
 
 
 @dataclass(frozen=True)
-class LLMResponse:  # odpowiedź modelu z metadanymi
-    content: str  # treść (JSON jako tekst)
-    model: str  # model, który odpowiedział
-    latency_ms: int  # czas odpowiedzi
-    prompt_tokens: int | None  # tokeny wejścia
-    completion_tokens: int | None  # tokeny wyjścia
+class LLMResponse:
+    content: str
+    model: str
+    latency_ms: int
+    prompt_tokens: int | None
+    completion_tokens: int | None
 
 
-class OllamaClient:  # klient /api/chat
-    def __init__(self, base_url: str, model: str, timeout: float, max_retries: int, think: bool) -> None:  # konstruktor
-        self._http = httpx.Client(base_url=base_url, timeout=timeout)  # klient HTTP z limitem czasu
-        self._model, self._retries, self._think = model, max_retries, think  # parametry
+class OllamaClient:
+    def __init__(self, base_url: str, model: str, timeout: float, max_retries: int, think: bool) -> None:
+        self._http = httpx.Client(base_url=base_url, timeout=timeout)
+        self._model, self._retries, self._think = model, max_retries, think
 
-    def __enter__(self) -> "OllamaClient":  # obsługa bloku "with"
-        return self  # zwraca siebie
+    def __enter__(self) -> "OllamaClient":
+        return self
 
-    def __exit__(self, *exc_info: object) -> None:  # wyjście z bloku "with"
-        self._http.close()  # zamyka połączenia
+    def __exit__(self, *exc_info: object) -> None:
+        self._http.close()
 
-    def chat(self, system: str, user: str, schema: dict[str, Any]) -> LLMResponse:  # jedno pytanie, jedna odpowiedź
+    def chat(self, system: str, user: str, schema: dict[str, Any]) -> LLMResponse:
         payload = {
-            "model": self._model,  # model
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],  # prompt + kontekst
-            "format": schema,  # wymuszenie odpowiedzi zgodnej ze schematem JSON
-            "stream": False,  # cała odpowiedź naraz
-            "think": self._think,  # tryb rozumowania
-            "options": {"temperature": 0},  # jak najbardziej powtarzalne odpowiedzi
+            "model": self._model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "format": schema,
+            "stream": False,
+            "think": self._think,
+            "options": {"temperature": 0},
         }
-        last_error = "brak prób"  # opis ostatniego błędu
-        for _ in range(self._retries + 1):  # pierwsza próba + ponowienia
-            start = time.perf_counter()  # start pomiaru
-            try:  # błędy sieci
-                response = self._http.post("/api/chat", json=payload)  # zapytanie
-            except httpx.TransportError as exc:  # brak połączenia, timeout
-                last_error = f"{type(exc).__name__}: {exc}"  # zapamiętanie
-                continue  # następna próba
-            if response.status_code != 200:  # błąd po stronie Ollamy (np. brak modelu)
-                last_error = f"HTTP {response.status_code}: {response.text[:200]}"  # zapamiętanie
-                continue  # następna próba
-            data = response.json()  # odpowiedź
+        last_error = "brak prób"
+        for _ in range(self._retries + 1):
+            start = time.perf_counter()
+            try:
+                response = self._http.post("/api/chat", json=payload)
+            except httpx.TransportError as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                continue
+            if response.status_code != 200:
+                last_error = f"HTTP {response.status_code}: {response.text[:200]}"
+                continue
+            data = response.json()
             return LLMResponse(
-                content=data["message"]["content"],  # treść odpowiedzi
-                model=data.get("model", self._model),  # model
-                latency_ms=int((time.perf_counter() - start) * 1000),  # czas w ms
-                prompt_tokens=data.get("prompt_eval_count"),  # tokeny wejścia (pole Ollamy)
-                completion_tokens=data.get("eval_count"),  # tokeny wyjścia (pole Ollamy)
+                content=data["message"]["content"],
+                model=data.get("model", self._model),
+                latency_ms=int((time.perf_counter() - start) * 1000),
+                prompt_tokens=data.get("prompt_eval_count"),
+                completion_tokens=data.get("eval_count"),
             )
-        raise LLMError(last_error)  # wszystkie próby nieudane
+        raise LLMError(last_error)

@@ -1,14 +1,13 @@
 """Transformacja raw.binance_funding -> silver.funding_rates."""
 
-from algotrading.core.jobs import cli  # uruchamianie z terminala
-from algotrading.core.runs import RunCounters  # liczniki
-from algotrading.transform.common import run_incremental_transform  # wspólny mechanizm
+from algotrading.core.jobs import cli
+from algotrading.core.runs import RunCounters
+from algotrading.transform.common import run_incremental_transform
 
-JOB_NAME = "transform_silver_funding"  # nazwa zadania
+JOB_NAME = "transform_silver_funding"
 
 TRANSFORM_SQL = """
 WITH batch AS (
-    -- odpowiedzi z okna rozpakowane: jeden wiersz = jedno naliczenie fundingu
     SELECT r.symbol, r.ingested_at, e.rec
     FROM raw.binance_funding AS r
     CROSS JOIN LATERAL jsonb_array_elements(r.payload) AS e(rec)
@@ -16,17 +15,15 @@ WITH batch AS (
       AND r.ingested_at <= %(upper)s
 ),
 parsed AS (
-    -- pola JSON zamienione na kolumny z typami
     SELECT
         symbol,
         ingested_at,
-        to_timestamp((rec->>'fundingTime')::bigint / 1000.0) AS funding_time,  -- moment naliczenia (ms -> timestamptz)
-        (rec->>'fundingRate')::numeric                      AS funding_rate,  -- stawka za okres (tekst -> liczba)
-        nullif(rec->>'markPrice', '')::numeric              AS mark_price     -- cena mark; pusty tekst -> NULL
+        to_timestamp((rec->>'fundingTime')::bigint / 1000.0) AS funding_time,
+        (rec->>'fundingRate')::numeric                      AS funding_rate,
+        nullif(rec->>'markPrice', '')::numeric              AS mark_price
     FROM batch
 ),
 latest AS (
-    -- przy duplikatach najnowsza wersja rekordu
     SELECT DISTINCT ON (symbol, funding_time) *
     FROM parsed
     ORDER BY symbol, funding_time, ingested_at DESC
@@ -39,16 +36,16 @@ ON CONFLICT (symbol, funding_time) DO UPDATE SET
     mark_price    = EXCLUDED.mark_price,
     source_run_id = EXCLUDED.source_run_id,
     updated_at    = now()
-"""  # jedno zapytanie: rozpakowanie, typowanie, deduplikacja, upsert
+"""
 
 
-def run() -> RunCounters:  # wykonuje transformację
-    return run_incremental_transform(JOB_NAME, "raw.binance_funding", "silver.funding_rates", TRANSFORM_SQL)  # wspólny mechanizm
+def run() -> RunCounters:
+    return run_incremental_transform(JOB_NAME, "raw.binance_funding", "silver.funding_rates", TRANSFORM_SQL)
 
 
-def main() -> None:  # uruchomienie z terminala
-    cli(run)  # logi + kod wyjścia
+def main() -> None:
+    cli(run)
 
 
-if __name__ == "__main__":  # tylko przy bezpośrednim uruchomieniu
-    main()  # start
+if __name__ == "__main__":
+    main()

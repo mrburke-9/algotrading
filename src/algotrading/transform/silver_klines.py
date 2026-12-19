@@ -1,32 +1,31 @@
 """Transformacja raw.binance_klines -> silver.klines: przyrostowo, idempotentnie, w jednej transakcji."""
 
-import logging  # komunikaty o przebiegu
-from datetime import datetime, timezone  # domyślny początek, gdy brak watermarku
-from uuid import UUID  # typ identyfikatora uruchomienia
+import logging
+from datetime import datetime, timezone
+from uuid import UUID
 
-import psycopg  # typ połączenia (do adnotacji)
+import psycopg
 
-from algotrading.core.jobs import cli, run_job  # szkielet zadania
-from algotrading.core.runs import RunCounters  # liczniki
-from algotrading.core.watermarks import get_watermark, set_watermark  # watermarki
+from algotrading.core.jobs import cli, run_job
+from algotrading.core.runs import RunCounters
+from algotrading.core.watermarks import get_watermark, set_watermark
 
-log = logging.getLogger(__name__)  # logger modułu
+log = logging.getLogger(__name__)
 
-JOB_NAME = "transform_silver_klines"  # nazwa zadania w meta.pipeline_runs
-WM_SOURCE = "transform"  # "źródło" watermarku - etap przetwarzania, nie zewnętrzne API
-WM_DATASET = "silver.klines"  # tabela docelowa
-WM_SYMBOL = "all"  # jeden watermark dla wszystkich symboli (przetwarzamy raw całościowo)
-EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)  # początek czasu - pierwsze uruchomienie bierze cały raw
-SAFETY_LAG = "1 minute"  # nie przetwarzamy zapisów z ostatniej minuty - mogą należeć do jeszcze trwających transakcji
+JOB_NAME = "transform_silver_klines"
+WM_SOURCE = "transform"
+WM_DATASET = "silver.klines"
+WM_SYMBOL = "all"
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+SAFETY_LAG = "1 minute"
 
 COUNT_SQL = """
 SELECT count(*) FROM raw.binance_klines
 WHERE ingested_at > %(lower)s AND ingested_at <= %(upper)s
-"""  # liczba odpowiedzi raw w przetwarzanym oknie (do licznika rows_fetched)
+"""
 
 TRANSFORM_SQL = """
 WITH batch AS (
-    -- odpowiedzi raw z okna czasowego, rozpakowane: jeden wiersz = jedna świeca (element tablicy JSON)
     SELECT r.symbol, r.interval, r.ingested_at, c.candle
     FROM raw.binance_klines AS r
     CROSS JOIN LATERAL jsonb_array_elements(r.payload) AS c(candle)
@@ -34,26 +33,24 @@ WITH batch AS (
       AND r.ingested_at <= %(upper)s
 ),
 parsed AS (
-    -- pola tablicy Binance zamienione na kolumny z właściwymi typami
     SELECT
         symbol,
         interval,
         ingested_at,
-        to_timestamp((candle->>0)::bigint / 1000.0) AS open_time,          -- pole 0: czas otwarcia w ms -> timestamptz (UTC)
-        to_timestamp((candle->>6)::bigint / 1000.0) AS close_time,         -- pole 6: czas zamknięcia w ms
-        (candle->>1)::numeric  AS open,                                     -- pole 1: cena otwarcia (Binance zwraca tekst)
-        (candle->>2)::numeric  AS high,                                     -- pole 2: maksimum
-        (candle->>3)::numeric  AS low,                                      -- pole 3: minimum
-        (candle->>4)::numeric  AS close,                                    -- pole 4: zamknięcie
-        (candle->>5)::numeric  AS volume,                                   -- pole 5: wolumen w walucie bazowej
-        (candle->>7)::numeric  AS quote_volume,                             -- pole 7: wolumen w USDT
-        (candle->>8)::integer  AS trade_count,                              -- pole 8: liczba transakcji
-        (candle->>9)::numeric  AS taker_buy_base_volume,                    -- pole 9: wolumen kupna takerów (baza)
-        (candle->>10)::numeric AS taker_buy_quote_volume                    -- pole 10: wolumen kupna takerów (USDT)
+        to_timestamp((candle->>0)::bigint / 1000.0) AS open_time,
+        to_timestamp((candle->>6)::bigint / 1000.0) AS close_time,
+        (candle->>1)::numeric  AS open,
+        (candle->>2)::numeric  AS high,
+        (candle->>3)::numeric  AS low,
+        (candle->>4)::numeric  AS close,
+        (candle->>5)::numeric  AS volume,
+        (candle->>7)::numeric  AS quote_volume,
+        (candle->>8)::integer  AS trade_count,
+        (candle->>9)::numeric  AS taker_buy_base_volume,
+        (candle->>10)::numeric AS taker_buy_quote_volume
     FROM batch
 ),
 latest AS (
-    -- tylko świece zamknięte w chwili pobrania; przy duplikatach najnowsza wersja
     SELECT DISTINCT ON (symbol, interval, open_time) *
     FROM parsed
     WHERE close_time < ingested_at
@@ -70,7 +67,6 @@ SELECT
     %(run_id)s
 FROM latest
 ON CONFLICT (symbol, interval, open_time) DO UPDATE SET
-    -- świeca już istnieje: nadpisujemy wartościami z nowszego pobrania
     close_time             = EXCLUDED.close_time,
     open                   = EXCLUDED.open,
     high                   = EXCLUDED.high,
@@ -83,34 +79,34 @@ ON CONFLICT (symbol, interval, open_time) DO UPDATE SET
     taker_buy_quote_volume = EXCLUDED.taker_buy_quote_volume,
     source_run_id          = EXCLUDED.source_run_id,
     updated_at             = now()
-"""  # całe przetwarzanie w jednym poleceniu SQL - baza robi to dużo szybciej niż pętla w Pythonie
+"""
 
 
-def run() -> RunCounters:  # wykonuje transformację; przy błędzie zgłasza wyjątek
-    def work(conn: psycopg.Connection, run_id: UUID, counters: RunCounters) -> None:  # właściwa praca zadania
-        with conn.transaction():  # silver + watermark razem: albo oba, albo nic
-            lower = get_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL) or EPOCH  # od kiedy przetwarzać
-            upper = conn.execute(  # do kiedy przetwarzać: teraz minus margines bezpieczeństwa
-                "SELECT now() - %s::interval", (SAFETY_LAG,)  # czas serwera bazy, ten sam co w ingested_at
-            ).fetchone()[0]  # pierwsza kolumna pierwszego wiersza
-            if lower >= upper:  # okno puste - nic nowego do przetworzenia
-                log.info("Brak nowych danych w raw")  # informacja
-                return  # koniec pracy (pusta transakcja zostanie zatwierdzona)
-            window = {"lower": lower, "upper": upper, "run_id": run_id}  # parametry nazwane dla zapytań SQL
-            counters.rows_fetched = conn.execute(COUNT_SQL, window).fetchone()[0]  # ile odpowiedzi raw w oknie
-            counters.rows_written = conn.execute(TRANSFORM_SQL, window).rowcount  # ile świec wstawiono lub zaktualizowano
-            set_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL, upper, run_id)  # przesunięcie watermarku
-            log.info(  # podsumowanie
+def run() -> RunCounters:
+    def work(conn: psycopg.Connection, run_id: UUID, counters: RunCounters) -> None:
+        with conn.transaction():
+            lower = get_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL) or EPOCH
+            upper = conn.execute(
+                "SELECT now() - %s::interval", (SAFETY_LAG,)
+            ).fetchone()[0]
+            if lower >= upper:
+                log.info("Brak nowych danych w raw")
+                return
+            window = {"lower": lower, "upper": upper, "run_id": run_id}
+            counters.rows_fetched = conn.execute(COUNT_SQL, window).fetchone()[0]
+            counters.rows_written = conn.execute(TRANSFORM_SQL, window).rowcount
+            set_watermark(conn, WM_SOURCE, WM_DATASET, WM_SYMBOL, upper, run_id)
+            log.info(
                 "raw -> silver: %d odpowiedzi -> %d świec (okno %s - %s)",
                 counters.rows_fetched, counters.rows_written, lower.isoformat(), upper.isoformat(),
             )
 
-    return run_job(JOB_NAME, {"target": WM_DATASET}, work)  # wykonanie z rejestracją w meta.pipeline_runs
+    return run_job(JOB_NAME, {"target": WM_DATASET}, work)
 
 
-def main() -> None:  # uruchomienie z terminala
-    cli(run)  # konfiguracja logów + czytelny kod wyjścia
+def main() -> None:
+    cli(run)
 
 
-if __name__ == "__main__":  # tylko przy bezpośrednim uruchomieniu
-    main()  # start
+if __name__ == "__main__":
+    main()

@@ -1,26 +1,26 @@
 [binance]
-base_url = "https://fapi.binance.com"            # adres API kontraktów USDT-M
-symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]      # instrumenty, którymi handlujemy
-kline_interval = "1m"                            # interwał pobieranych świec (wyższe policzy baza)
-backfill_start = 2024-01-01T00:00:00Z           # od kiedy pobierać historię, gdy brak watermarku (na test: krótki zakres)
-request_limit = 1500                             # maks. liczba świec na zapytanie (limit Binance dla klines)
-weight_limit_per_minute = 2400                   # limit wagi zapytań na minutę dla IP (sprawdź aktualny w dokumentacji)
-weight_safety_ratio = 0.8                        # zwalniamy po zużyciu 80% limitu, zanim Binance nas zablokuje
-funding_limit = 1000                             # maks. rekordów fundingu na zapytanie (limit Binance)
-oi_period = "5m"                                 # okres agregacji open interest
-oi_limit = 500                                   # maks. rekordów OI na zapytanie (limit Binance)
+base_url = "https://fapi.binance.com"
+symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+kline_interval = "1m"
+backfill_start = 2024-01-01T00:00:00Z
+request_limit = 1500
+weight_limit_per_minute = 2400
+weight_safety_ratio = 0.8
+funding_limit = 1000
+oi_period = "5m"
+oi_limit = 500
 [fred]
-base_url = "https://api.stlouisfed.org/fred"     # adres API FRED
-start = 2024-01-01                               # od kiedy historia (dłuższa niż krypto - wskaźniki makro potrzebują długich okien)
-lookback_days = 30                               # przy każdym pobraniu sięgamy tyle dni wstecz od watermarku, żeby złapać rewizje
+base_url = "https://api.stlouisfed.org/fred"
+start = 2024-01-01
+lookback_days = 30
 
-[[fred.series]]                                  # [[...]] = kolejny element listy serii
-id = "DFF"                                       # identyfikator serii w FRED
-name = "Federal Funds Effective Rate"            # pełna nazwa
-frequency = "daily"                              # częstotliwość obserwacji
-units = "percent"                                # jednostka
-publication_lag_days = 1                         # publikowana następnego dnia roboczego
-max_staleness_days = 5                           # weekend + święto + opóźnienie
+[[fred.series]]
+id = "DFF"
+name = "Federal Funds Effective Rate"
+frequency = "daily"
+units = "percent"
+publication_lag_days = 1
+max_staleness_days = 5
 
 [[fred.series]]
 id = "DGS2"
@@ -43,7 +43,7 @@ id = "DTWEXBGS"
 name = "Nominal Broad U.S. Dollar Index"
 frequency = "daily"
 units = "index"
-publication_lag_days = 8                         # obserwacje dzienne, ale publikowane raz w tygodniu
+publication_lag_days = 8
 max_staleness_days = 12
 
 [[fred.series]]
@@ -67,53 +67,53 @@ id = "M2SL"
 name = "M2 Money Stock"
 frequency = "monthly"
 units = "billions_usd"
-publication_lag_days = 45                        # ostrożny szacunek - sprawdź kalendarz publikacji H.6
+publication_lag_days = 45
 max_staleness_days = 80
 
 [regime]
-trend_band = 0.02 #strefa neutralna wokół EMA 200, trend pojawia się przy odległości > 2%
-vol_low = 0.33 #percentyl zmienności poniżej - zmienność niska
-vol_high = 0.67 #percentyl zmienności powyżej - zmienność wysoka
+trend_band = 0.02
+vol_low = 0.33
+vol_high = 0.67
 
 [backtest]
-strategy = "ema_trend_regime"                    # nazwa strategii z backtest/strategies.py
-start = 2024-08-01T00:00:00Z                     # start testu (wcześniej brak reżimu dziennego - EMA 200 potrzebuje 200 dni)
-initial_capital = 10000.0                        # kapitał początkowy w USDT (dzielony po równo między symbole)
-taker_fee = 0.0005                               # prowizja takera 0,05 procent (sprawdź aktualną tabelę opłat Binance Futures)
-slippage_bps = 2.0                               # poślizg w punktach bazowych na każdą stronę transakcji
-risk_per_trade = 0.01                            # ryzyko 1 procent kapitału na transakcję
-atr_stop_mult = 2.0                              # stop-loss = 2 x ATR
-atr_take_mult = 4.0                              # take-profit = 4 x ATR
-max_leverage = 1.0                               # bez dźwigni - wartość pozycji nie większa niż kapitał
-regime_timeframe = "1d"                          # interwał reżimu używany jako filtr kierunku
+strategy = "ema_trend_regime"
+start = 2024-08-01T00:00:00Z
+initial_capital = 10000.0
+taker_fee = 0.0005
+slippage_bps = 2.0
+risk_per_trade = 0.01
+atr_stop_mult = 2.0
+atr_take_mult = 4.0
+max_leverage = 1.0
+regime_timeframe = "1d"
 
 [risk]
-risk_per_trade = 0.01                            # maks. 1 procent kapitału ryzyka na transakcję
-max_total_leverage = 1.0                         # suma wartości pozycji nie większa niż kapitał
-max_open_positions = 3                           # maks. liczba jednocześnie otwartych pozycji
-daily_loss_limit = 0.03                          # po stracie 3 procent w dniu UTC - brak nowych wejść
-max_drawdown_halt = 0.10                         # obsunięcie 10 procent od szczytu - kill switch
-max_data_age_minutes = 5                         # starsze dane = brak nowych wejść
-min_notional = 10.0                              # minimalna wartość pozycji w USDT
-require_regime_alignment = true                  # kierunek musi być zgodny z reżimem dziennym
+risk_per_trade = 0.01
+max_total_leverage = 1.0
+max_open_positions = 3
+daily_loss_limit = 0.03
+max_drawdown_halt = 0.10
+max_data_age_minutes = 5
+min_notional = 10.0
+require_regime_alignment = true
 
 [agent]
-enabled = true                                   # wyłączony = konto z agentem nie otwiera pozycji (reszta działa)
-base_url = "http://localhost:11434"              # adres Ollamy
-model = "qwen3:8b"                               # model
-timeout_seconds = 300                            # maks. czas odpowiedzi
-max_retries = 1                                  # ponowienia przy błędzie sieci / HTTP
-prompt_version = "decision_v1"                   # plik promptu w agents/prompts/
-think = false                                    # tryb rozumowania Qwen3 (wolniejszy); uzasadnienie i tak jest w polu reasoning
+enabled = true
+base_url = "http://localhost:11434"
+model = "qwen3:8b"
+timeout_seconds = 300
+max_retries = 1
+prompt_version = "decision_v1"
+think = false
 
 
-[[paper.accounts]]                               # konto bazowe: strategia bez agenta
+[[paper.accounts]]
 account_id = "baseline"
 strategy = "ema_trend_regime"
 initial_capital = 10000.0
 use_agent = false
 
-[[paper.accounts]]                               # konto testowe: te same sygnały, filtrowane przez agenta
+[[paper.accounts]]
 account_id = "agent"
 strategy = "ema_trend_regime"
 initial_capital = 10000.0

@@ -1,89 +1,89 @@
 """Pobieranie obserwacji makro z FRED do raw.fred_observations (z oknem wstecz na rewizje)."""
 
-import logging  # komunikaty
-from datetime import date, datetime, time, timedelta, timezone  # operacje na datach
-from uuid import UUID  # typ identyfikatora uruchomienia
+import logging
+from datetime import date, datetime, time, timedelta, timezone
+from uuid import UUID
 
-import psycopg  # typ połączenia (do adnotacji)
-from psycopg.types.json import Jsonb  # zapis do jsonb
+import psycopg
+from psycopg.types.json import Jsonb
 
-from algotrading.core.app_config import FredSeries, load_app_config  # konfiguracja
-from algotrading.core.config import settings  # sekrety (klucz FRED)
-from algotrading.core.jobs import cli, run_job  # szkielet zadania
-from algotrading.core.runs import RunCounters  # liczniki
-from algotrading.core.watermarks import get_watermark, set_watermark  # watermarki
-from algotrading.ingestion.fred_client import FredClient  # klient API
+from algotrading.core.app_config import FredSeries, load_app_config
+from algotrading.core.config import settings
+from algotrading.core.jobs import cli, run_job
+from algotrading.core.runs import RunCounters
+from algotrading.core.watermarks import get_watermark, set_watermark
+from algotrading.ingestion.fred_client import FredClient
 
-log = logging.getLogger(__name__)  # logger modułu
+log = logging.getLogger(__name__)
 
-JOB_NAME = "backfill_fred"  # nazwa zadania
-SOURCE = "fred"  # źródło w meta.watermarks
-DATASET = "macro"  # zbiór danych w meta.watermarks
-ENDPOINT = "/series/observations"  # ścieżka API obserwacji
+JOB_NAME = "backfill_fred"
+SOURCE = "fred"
+DATASET = "macro"
+ENDPOINT = "/series/observations"
 
 
-def backfill_series(  # pobiera obserwacje jednej serii
-    conn: psycopg.Connection,  # połączenie z bazą
-    client: FredClient,  # klient API
-    run_id: UUID,  # bieżące uruchomienie
-    series: FredSeries,  # opis serii z konfiguracji
-    default_start: date,  # start, gdy brak watermarku
-    lookback_days: int,  # ile dni wstecz od watermarku pobierać ponownie
-    counters: RunCounters,  # liczniki
+def backfill_series(
+    conn: psycopg.Connection,
+    client: FredClient,
+    run_id: UUID,
+    series: FredSeries,
+    default_start: date,
+    lookback_days: int,
+    counters: RunCounters,
 ) -> None:
-    watermark = get_watermark(conn, SOURCE, DATASET, series.id)  # ostatnia znana data obserwacji
-    if watermark:  # seria była już pobierana
-        start = max(watermark.date() - timedelta(days=lookback_days), default_start)  # cofamy się o okno rewizji, ale nie przed start
-    else:  # pierwsze pobranie
-        start = default_start  # pełna historia od daty z konfiguracji
+    watermark = get_watermark(conn, SOURCE, DATASET, series.id)
+    if watermark:
+        start = max(watermark.date() - timedelta(days=lookback_days), default_start)
+    else:
+        start = default_start
 
-    params = {"series_id": series.id, "observation_start": start.isoformat()}  # parametry BEZ klucza - te trafią do raw
-    data = client.get(ENDPOINT, params)  # odpowiedź: słownik z listą "observations"
-    observations = data.get("observations", [])  # lista obserwacji (date, value, ...)
-    counters.rows_fetched += len(observations)  # liczymy pobrane
-    if not observations:  # brak danych w zakresie
-        log.info("%s: brak obserwacji od %s", series.id, start)  # informacja
-        return  # nic do zapisania
+    params = {"series_id": series.id, "observation_start": start.isoformat()}
+    data = client.get(ENDPOINT, params)
+    observations = data.get("observations", [])
+    counters.rows_fetched += len(observations)
+    if not observations:
+        log.info("%s: brak obserwacji od %s", series.id, start)
+        return
 
-    last_date = max(date.fromisoformat(o["date"]) for o in observations)  # najnowsza data obserwacji
-    with conn.transaction():  # raw + watermark razem
-        conn.execute(  # zapis całej odpowiedzi do raw
+    last_date = max(date.fromisoformat(o["date"]) for o in observations)
+    with conn.transaction():
+        conn.execute(
             """
             INSERT INTO raw.fred_observations (run_id, endpoint, series_id, request_params, record_count, payload)
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (run_id, ENDPOINT, series.id, Jsonb(params), len(observations), Jsonb(data)),  # odpowiedź bez zmian
+            (run_id, ENDPOINT, series.id, Jsonb(params), len(observations), Jsonb(data)),
         )
-        set_watermark(  # watermark = najnowsza data obserwacji (północ UTC)
+        set_watermark(
             conn, SOURCE, DATASET, series.id,
             datetime.combine(last_date, time.min, tzinfo=timezone.utc), run_id,
         )
-    counters.rows_written += 1  # jedna odpowiedź = jeden wiersz raw
-    log.info("%s: %d obserwacji od %s, ostatnia %s", series.id, len(observations), start, last_date)  # postęp
+    counters.rows_written += 1
+    log.info("%s: %d obserwacji od %s, ostatnia %s", series.id, len(observations), start, last_date)
 
 
-def run() -> RunCounters:  # pobiera wszystkie serie z konfiguracji
-    cfg = load_app_config().fred  # sekcja [fred]
-    if settings.fred_api_key is None:  # brak klucza w .env
-        raise ValueError("Brak FRED_API_KEY w pliku .env")  # czytelny błąd zamiast niezrozumiałej odpowiedzi API
-    api_key = settings.fred_api_key.get_secret_value()  # jawna wartość klucza, tylko do przekazania klientowi
+def run() -> RunCounters:
+    cfg = load_app_config().fred
+    if settings.fred_api_key is None:
+        raise ValueError("Brak FRED_API_KEY w pliku .env")
+    api_key = settings.fred_api_key.get_secret_value()
 
-    def work(conn: psycopg.Connection, run_id: UUID, counters: RunCounters) -> None:  # właściwa praca
-        with FredClient(cfg.base_url, api_key) as client:  # klient API
-            try:  # pobieranie
-                for series in cfg.series:  # każda seria
-                    backfill_series(conn, client, run_id, series, cfg.start, cfg.lookback_days, counters)  # obserwacje serii
-            finally:  # zawsze
-                counters.api_requests = client.requests  # liczba zapytań
-                counters.retries = client.retries  # liczba ponowień
+    def work(conn: psycopg.Connection, run_id: UUID, counters: RunCounters) -> None:
+        with FredClient(cfg.base_url, api_key) as client:
+            try:
+                for series in cfg.series:
+                    backfill_series(conn, client, run_id, series, cfg.start, cfg.lookback_days, counters)
+            finally:
+                counters.api_requests = client.requests
+                counters.retries = client.retries
 
-    params = {"series": [s.id for s in cfg.series], "start": cfg.start.isoformat()}  # parametry uruchomienia
-    return run_job(JOB_NAME, params, work)  # wykonanie z rejestracją
-
-
-def main() -> None:  # uruchomienie z terminala
-    cli(run)  # logi + kod wyjścia
+    params = {"series": [s.id for s in cfg.series], "start": cfg.start.isoformat()}
+    return run_job(JOB_NAME, params, work)
 
 
-if __name__ == "__main__":  # tylko przy bezpośrednim uruchomieniu
-    main()  # start
+def main() -> None:
+    cli(run)
+
+
+if __name__ == "__main__":
+    main()
