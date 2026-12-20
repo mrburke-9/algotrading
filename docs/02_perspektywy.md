@@ -2,6 +2,8 @@
 
 ## 2.1 Perspektywa biznesowa
 
+**Odbiorcy i wspierane decyzje.** Odbiorcami są operator systemu (trader-analityk) i osoba oceniająca strategię (zob. [01_kontekst.md](01_kontekst.md)). System wspiera trzy decyzje i procesy: bieżący nadzór nad tym, czy dane i decyzje systemu są wiarygodne (interwencja przy błędach lub kill switchu), ocenę, czy strategia i warstwa agenta LLM są warte dalszego rozwoju, oraz sam proces paper tradingu – automatyczne decyzje co godzinę z pełnym zapisem danych wejściowych.
+
 **Wartość dla odbiorcy.** System zastępuje ręczne śledzenie kilku źródeł danych jednym, stale aktualnym widokiem rynku i pozwala testować strategię na żywo bez ryzyka kapitału. Najważniejsza wartość to **zaufanie do danych**: każda decyzja jest zapisana z kompletem danych wejściowych, natomiast każdy cykl potoku przechodzi przez automatyczne testy jakości, które blokują decyzje przy nieaktualnych lub błędnych danych.
 
 **Mierniki sukcesu.**
@@ -50,12 +52,12 @@ Tańsze warianty: rezerwacja lub instancja spot (zwykle o 30–70% taniej), mnie
 | Pobieranie | REST Binance Futures i FRED; ładowanie przyrostowe z watermarkami zapisywanymi w tej samej transakcji co dane; kontrola limitu wagi zapytań Binance, ponawianie z wykładniczym opóźnieniem |
 | Orkiestracja | APScheduler: świece co 1 min, funding i OI co 5 min, makro co 1 h, pełny przegląd jakości raz na dobę |
 | Jakość danych | Własny framework (`quality/framework.py`): 18 testów, 5 rodzajów reguł (completeness, freshness, range, accepted_values, domain), wyniki w `meta.dq_results`; test `error` przerywa łańcuch |
-| Agent | Ollama (`qwen3:8b`), odpowiedź wymuszona schematem JSON, walidacja pydantic, każde wywołanie w `agents.calls` |
+| Agent | Ollama (`qwen3:8b` lokalnie, `qwen3:4b` na serwerze z 8 GB RAM – decyzja D24), odpowiedź wymuszona schematem JSON, walidacja pydantic, każde wywołanie w `agents.calls` |
 | Aplikacja | Streamlit + Plotly, konto bazy tylko do odczytu |
 | Testy jednostkowe | pytest: risk manager (9 testów), schemat odpowiedzi agenta (6 testów) |
-| Wdrożenie | Docker Compose (profil `server`): baza, Ollama, scheduler, dashboard; porty tylko na 127.0.0.1, dostęp przez tunel SSH |
+| Wdrożenie | AWS EC2 (plan AWS Free) + Docker Compose (profil `server`): baza, Ollama, scheduler, dashboard; porty tylko na 127.0.0.1, dostęp przez tunel SSH |
 
-Szczegóły dot elementów technicznych: [03_architektura.md](03_architektura.md), [04_slownik_danych.md](04_slownik_danych.md).
+Szczegóły elementów technicznych: [03_architektura.md](03_architektura.md), [04_slownik_danych.md](04_slownik_danych.md).
 
 ### Co należałoby zmienić przy stukrotnie większym wolumenie danych
 
@@ -99,7 +101,7 @@ Architektura warstwowa, ładowanie przyrostowe z watermarkami i rejestr uruchomi
 
 **Bezpieczeństwo.**
 
-- dane poufne znajdują się tylko w `.env` (w `.gitignore` i `.dockerignore`);,
+- dane poufne znajdują się tylko w `.env` (w `.gitignore` i `.dockerignore`),
 - baza i dashboard nasłuchują tylko na 127.0.0.1; na serwerze publicznie dostępny jest tylko SSH,
 - dashboard łączy się kontem `dashboard_ro` z prawem wyłącznie do odczytu (bez dostępu do warstwy raw); hasło tego konta jest ustawiane jako skrót SCRAM, nie trafia do repozytorium,
 - kill switch (obsunięcie 10%) zatrzymuje konto do ręcznego odblokowania.

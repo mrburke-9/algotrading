@@ -4,6 +4,33 @@
 
 Konwencja kolumny **Klucz**: PK – klucz główny, FK – klucz obcy.
 
+## Pochodzenie danych (źródło każdej tabeli)
+
+| Tabela | Źródło danych | Zasila ją |
+|---|---|---|
+| `raw.binance_klines` | Binance Futures API, `/fapi/v1/klines` | `ingestion/backfill_klines.py` |
+| `raw.binance_funding` | Binance Futures API, `/fapi/v1/fundingRate` | `ingestion/backfill_funding.py` |
+| `raw.binance_open_interest` | Binance Futures API, `/futures/data/openInterestHist` | `ingestion/backfill_open_interest.py` |
+| `raw.fred_observations` | FRED API, `/fred/series/observations` | `ingestion/backfill_fred.py` |
+| `silver.klines` | `raw.binance_klines` | `transform/silver_klines.py` |
+| `silver.funding_rates` | `raw.binance_funding` | `transform/silver_funding.py` |
+| `silver.open_interest` | `raw.binance_open_interest` | `transform/silver_open_interest.py` |
+| `silver.macro_series` | `config/settings.toml` (sekcja `[[fred.series]]`) | `transform/silver_macro.py` |
+| `silver.macro_observations` | `raw.fred_observations` | `transform/silver_macro.py` |
+| `gold.candles_15m/1h/4h/1d` | `silver.klines` (continuous aggregates) | odświeżane w `features/build_features.py` |
+| `gold.features` | `gold.candles_15m/1h/4h/1d` | `features/build_features.py` |
+| `gold.derivatives_features` | `silver.funding_rates`, `silver.open_interest`, `gold.candles_1h` | `features/build_derivatives_features.py` |
+| `gold.macro_features` | `silver.macro_observations`, `silver.macro_series` | `features/build_macro_features.py` |
+| `gold.market_regime` | `gold.features` (4h, 1d) | `features/build_regime.py` |
+| `paper.accounts` | `config/settings.toml` (sekcja `[[paper.accounts]]`) | `paper/trader.py` |
+| `paper.positions`, `paper.decisions`, `paper.equity` | `gold.*`, `silver.klines`, `silver.funding_rates`, decyzje risk managera i agenta | `paper/trader.py` |
+| `agents.calls` | kontekst z `gold.*` i `paper.*`, odpowiedź modelu z Ollamy | `agents/decision_agent.py` |
+| `backtest.runs`, `backtest.trades`, `backtest.equity` | `gold.features`, `gold.market_regime`, `silver.funding_rates` | `backtest/run_backtest.py` |
+| `meta.pipeline_runs` | każde uruchomienie zadania | `core/runs.py`, `core/jobs.py` |
+| `meta.watermarks` | postęp zadań przyrostowych | `core/watermarks.py` |
+| `meta.dq_results` | wyniki testów jakości | `quality/framework.py` |
+| `meta.schema_migrations` | wykonane pliki `migrations/*.sql` | `migrate.py` |
+
 ---
 
 ## Schemat `meta` – działanie potoku
