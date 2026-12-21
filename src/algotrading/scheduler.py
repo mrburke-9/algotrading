@@ -1,4 +1,4 @@
-"""Harmonogram: świece co minutę, funding i open interest co 5 minut."""
+"""Harmonogram: świece co minutę, funding i open interest co 5 minut, makro co godzinę, pełny przegląd jakości raz na dobę."""
 import signal
 import logging
 from collections.abc import Callable

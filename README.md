@@ -137,12 +137,12 @@ Niezaliczony test jest widoczny dla osoby uruchamiającej potok na trzy sposoby:
 
 **Przy tworzeniu projektu** korzystałem z asystenta AI **Claude (Anthropic)**:
 - **projektowanie** – omawianie architektury (warstwy, watermarki, testy jakości, ochrona przed look-ahead bias), wybór narzędzi i parametrów; decyzje podejmowałem sam (zob. rejestr decyzji);
-- **kod infrastruktury** – migracje SQL, konfiguracja Dockera, moduły pobierania, transformacji, testów jakości, cech, backtestu i dashboardu powstawały z pomocą asystenta jako kod z komentarzem do każdej linii; każdy fragment przeglądałem, wprowadzałem do projektu, uruchamiałem i poprawiałem błędy;
+- **kod infrastruktury** – migracje SQL, konfiguracja Dockera, moduły pobierania, transformacji, testów jakości, cech, backtestu i dashboardu powstawały z pomocą asystenta; każdy fragment przeglądałem, wprowadzałem do projektu, uruchamiałem i poprawiałem błędy;
 - **moduły agenta** – logikę agenta pisałem samodzielnie i porównywałem z wersją referencyjną asystenta;
 - **diagnostyka** – analiza komunikatów błędów (konfiguracja, Docker, Git, wdrożenie na serwer);
 - **dokumentacja** – szkic dokumentów w `docs/` i tego pliku na podstawie kodu repozytorium; treść zweryfikowałem i uzupełniłem.
 
-**W działaniu systemu** model językowy **Qwen3 8B** (uruchamiany lokalnie przez Ollamę) pełni rolę filtra propozycji strategii na koncie `agent`. Może jedynie zatwierdzić, zmniejszyć lub odrzucić transakcję, a każde jego wywołanie jest zapisywane w `agents.calls` (zob. [docs/02_perspektywy.md](docs/02_perspektywy.md#24-perspektywa-prawno-etyczna)).
+**W działaniu systemu** model językowy **Qwen3** uruchamiany przez Ollamę – lokalnie w wersji **8B**, a na serwerze (8 GB RAM) w lżejszej wersji **4B**, wybieranej zmienną `AGENT_MODEL` z `.env` – pełni rolę filtra propozycji strategii na koncie `agent`. Może jedynie zatwierdzić, zmniejszyć lub odrzucić transakcję, a każde jego wywołanie jest zapisywane w `agents.calls` (zob. [docs/02_perspektywy.md](docs/02_perspektywy.md#24-perspektywa-prawno-etyczna)).
 
 ## Dane i licencje
 
